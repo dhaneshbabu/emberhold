@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Emberhold Skirmish</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700;800&family=IM+Fell+English+SC&display=swap" rel="stylesheet">
+<style>
+:root{
+  /* Layout: full-window angled battlefield; timber resource bar on top; carved stone command panel along the bottom (orders left, details centre, diamond map right). */
+  --ink:#0b0a08; --stone:#4a443b; --wood:#3a2717;
+  --vellum:#efe4c8; --muted:#b4a587; --gold:#d6ab4f; --gold-dk:#8a6a2a;
+  --ok:#74c365; --warn:#e8b84a; --bad:#e2574c;
+  --display:'IM Fell English SC','Iowan Old Style',Palatino,Georgia,serif;
+  --body:'Alegreya Sans','Avenir Next','Segoe UI',system-ui,sans-serif;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;overflow:hidden;background:var(--ink);color:var(--vellum);font-family:var(--body);font-size:15px;-webkit-user-select:none;user-select:none}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+#gl,#c{position:absolute;inset:0;width:100%;height:100%;display:block}
+#gl{pointer-events:none}
+.hud{position:absolute;left:0;right:0;z-index:5}
+body.demo .hud,body.demo #msgs{display:none !important}
+
+#top{top:0;height:38px;display:flex;align-items:center;gap:8px;padding:0 12px;white-space:nowrap;overflow:hidden;
+  background-color:#2a1c10;background-image:linear-gradient(rgba(34,20,8,.3),rgba(8,5,2,.7)),var(--tex-wood,linear-gradient(#3a2717,#2a1c10));background-size:auto,220px;
+  border-bottom:2px solid var(--gold-dk);box-shadow:inset 0 1px 0 rgba(255,214,140,.2),0 3px 12px rgba(0,0,0,.6)}
+.res{display:flex;align-items:center;gap:6px;min-width:80px;padding:3px 10px 3px 6px;background:rgba(10,7,4,.74);border:1px solid #6a5130;border-radius:3px;box-shadow:inset 0 1px 3px rgba(0,0,0,.7);font-weight:700;font-variant-numeric:tabular-nums}
+.res svg{width:18px;height:18px;flex:none}
+.res.low b{color:var(--bad)}
+#clock{font-variant-numeric:tabular-nums;color:var(--muted);padding:0 6px}
+#side{font-weight:700}
+.sp{flex:1}
+.tb{background:linear-gradient(#5c3f25,#3a2715);border:1px solid #8a6a3a;border-radius:3px;padding:3px 10px;height:27px;line-height:1;box-shadow:inset 0 1px 0 rgba(255,220,160,.18)}
+.tb:hover{border-color:var(--gold);color:#fff}
+.tb b{color:var(--warn);margin-left:4px}
+.tb[hidden]{display:none}
+
+#msgs{position:absolute;top:50px;left:50%;transform:translateX(-50%);z-index:6;display:flex;flex-direction:column;align-items:center;gap:4px;pointer-events:none}
+.msg{background:rgba(12,9,6,.88);border:1px solid #6b5a3a;border-left:3px solid var(--warn);padding:4px 12px;border-radius:3px;font-weight:500;animation:fade 3.4s forwards}
+.msg.bad{border-left-color:var(--bad);color:#ffd9d4}
+.msg.ok{border-left-color:var(--ok)}
+@keyframes fade{0%{opacity:0;transform:translateY(-4px)}8%{opacity:1;transform:none}80%{opacity:1}100%{opacity:0}}
+
+#bot{bottom:0;height:190px;background-color:#2b2722;background-image:linear-gradient(rgba(34,28,22,.55),rgba(10,8,6,.8)),var(--tex-stone,linear-gradient(#4a443b,#2b2722));background-size:auto,150px;
+  border-top:3px solid var(--gold-dk);box-shadow:inset 0 1px 0 rgba(255,214,140,.28),0 -4px 16px rgba(0,0,0,.6)}
+.dock{height:100%;max-width:1260px;margin:0 auto;display:flex;gap:14px;padding:10px 14px;align-items:stretch}
+.well{background:rgba(9,7,5,.84);border:1px solid #6b5a3a;border-radius:3px;box-shadow:inset 0 2px 9px rgba(0,0,0,.85),0 1px 0 rgba(255,220,160,.12)}
+#cmdw{flex:none;position:relative;width:252px;padding:9px}
+#cmds{display:grid;grid-template-columns:repeat(4,54px);grid-auto-rows:50px;gap:6px}
+.cb{position:relative;border:1px solid #5c4a2e;border-radius:3px;background-color:#2a1e12;background-size:48px 48px;background-position:center;background-repeat:no-repeat;padding:0;box-shadow:inset 0 0 0 1px rgba(255,220,150,.07),inset 0 -12px 16px rgba(0,0,0,.42)}
+.cb:hover{border-color:var(--gold);filter:brightness(1.18)}
+.cb.on{border-color:var(--gold);box-shadow:0 0 0 2px var(--gold-dk) inset}
+.cb.na{filter:grayscale(.9) brightness(.6)}
+.cb.empty{visibility:hidden}
+.cb kbd{position:absolute;left:3px;top:2px;font:700 11px var(--body);color:var(--vellum);text-shadow:0 1px 2px #000,0 0 3px #000}
+#tip{position:absolute;left:0;bottom:178px;width:280px;background:rgba(12,9,6,.96);border:1px solid var(--gold-dk);border-radius:3px;padding:8px 10px;display:none;line-height:1.35;white-space:normal;z-index:2}
+#tip b{font-family:var(--display);font-weight:400;font-size:17px;letter-spacing:.03em}
+#tip .cost{color:var(--warn);font-weight:700;margin:2px 0}
+#tip .cost.na{color:var(--bad)}
+#tip p{margin:2px 0 0;color:var(--muted)}
+#info{flex:1;min-width:0;padding:10px 12px;overflow:hidden;display:flex;gap:12px}
+#info .hint{color:var(--muted);line-height:1.45;max-width:58ch}
+#info .hint b{color:var(--vellum)}
+.port{flex:none;width:78px;height:78px;border:1px solid var(--gold-dk);border-radius:3px;background-color:#2a2015;background-size:cover;box-shadow:inset 0 0 14px rgba(0,0,0,.6)}
+.meta{min-width:0;flex:1;display:flex;flex-direction:column;gap:5px}
+.meta h3{margin:0;font-family:var(--display);font-weight:400;font-size:22px;letter-spacing:.03em;line-height:1}
+.meta h3 small{font-family:var(--body);font-size:13px;color:var(--muted);margin-left:8px;letter-spacing:0}
+.bar{height:8px;background:#2a2218;border-radius:2px;overflow:hidden;width:210px;max-width:100%}
+.bar i{display:block;height:100%;background:var(--ok)}
+.bar.mid i{background:var(--warn)} .bar.low i{background:var(--bad)} .bar.prog i{background:var(--gold)}
+.stat{color:var(--muted);font-variant-numeric:tabular-nums}
+.stat b{color:var(--vellum);font-weight:700}
+.queue{display:flex;gap:4px;align-items:center;flex-wrap:wrap}
+.qi{width:36px;height:36px;border:1px solid #5c4a2e;border-radius:3px;background-color:#2a1e12;background-size:cover;cursor:pointer;padding:0}
+.qi:hover{border-color:var(--bad)}
+.multi{display:flex;flex-wrap:wrap;gap:4px;align-content:flex-start}
+.mi{width:38px;height:44px;border:1px solid #5c4a2e;border-radius:3px;background-color:#2a1e12;background-size:38px 38px;background-repeat:no-repeat;position:relative;cursor:pointer;padding:0}
+.mi:hover{border-color:var(--gold)}
+.mi i{position:absolute;left:2px;right:2px;bottom:2px;height:3px;background:#40201c}
+.mi i u{display:block;height:100%;background:var(--ok)}
+#mmw{flex:none;width:304px;display:flex;align-items:center;justify-content:center}
+#mm{width:288px;height:144px;display:block;cursor:crosshair}
+
+.overlay{position:absolute;inset:0;z-index:20;display:flex;align-items:center;background:linear-gradient(90deg,rgba(11,10,8,.94) 0,rgba(11,10,8,.82) 34%,rgba(11,10,8,.15) 70%,rgba(11,10,8,0) 100%);overflow:auto}
+.overlay[hidden]{display:none}
+.mpanel{width:min(470px,100%);margin-left:clamp(16px,7vw,110px);padding:24px 16px}
+.kicker{margin:0;color:var(--gold);font-weight:700;letter-spacing:.16em;text-transform:uppercase;font-size:12px}
+.mpanel h1{margin:2px 0 6px;font-family:var(--display);font-weight:400;font-size:clamp(50px,7.5vw,84px);line-height:.95;letter-spacing:.02em;color:var(--vellum);text-shadow:0 3px 0 #000,0 0 30px rgba(214,171,79,.25);text-wrap:balance}
+.lede{margin:0 0 22px;font-size:18px;line-height:1.4;color:#d8cdb2;max-width:40ch}
+.mpanel h2{margin:20px 0 8px;font-size:13px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.choices{display:flex;gap:8px;flex-wrap:wrap}
+.big{flex:1 1 130px;text-align:left;background:rgba(26,20,14,.92);border:1px solid #5c4a2e;border-left:3px solid var(--gold);border-radius:3px;padding:10px 12px;font-weight:800;font-size:17px}
+.big small{display:block;font-weight:400;font-size:13.5px;color:var(--muted);margin-top:2px;line-height:1.3}
+.big:hover{background:rgba(44,34,22,.95);border-color:var(--gold)}
+.plain{background:none;border:1px solid #5c4a2e;border-radius:3px;padding:8px 14px;margin-top:14px}
+.plain:hover{border-color:var(--gold)}
+.note{color:var(--muted);line-height:1.5;max-width:52ch}
+.note code{font-family:ui-monospace,Menlo,monospace;font-size:13px;background:#1c160f;border:1px solid #5c4a2e;border-radius:3px;padding:1px 5px;color:var(--vellum);-webkit-user-select:text;user-select:text}
+.keys{margin:0;padding:0;list-style:none;display:grid;gap:5px;color:#d8cdb2;line-height:1.35}
+.keys b{color:var(--gold);font-weight:700}
+table.stats{border-collapse:collapse;margin:8px 0 4px;font-variant-numeric:tabular-nums}
+table.stats th,table.stats td{padding:4px 18px 4px 0;text-align:left}
+table.stats th{color:var(--muted);font-weight:500;font-size:13px}
+#pause{position:absolute;top:44%;left:50%;transform:translate(-50%,-50%);z-index:8;font-family:var(--display);font-size:44px;letter-spacing:.06em;text-shadow:0 2px 0 #000,0 0 18px #000;pointer-events:none}
+#pause[hidden]{display:none}
+#boot{position:absolute;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 45%,#1d1710,#0b0a08 70%);text-align:center;padding:24px}
+#boot[hidden]{display:none}
+#boot h1{margin:4px 0 8px;font-family:var(--display);font-weight:400;font-size:56px;letter-spacing:.03em}
+#bootmsg{margin:0;color:var(--muted);font-size:17px;max-width:46ch}
+@media (max-width:980px){ #info{display:none} .dock{justify-content:space-between} #bFull,#clock{display:none} }
+@media (prefers-reduced-motion:reduce){ .msg{animation-timing-function:step-end} }
+</style>
+</head>
+<body class="demo">
+<canvas id="gl"></canvas>
+<canvas id="c"></canvas>
+
+<div id="top" class="hud">
+  <div class="res" id="rw0" title="Food"><svg viewBox="0 0 18 18"><circle cx="9" cy="10.5" r="6" fill="#d9534a"/><path d="M9 5c0-2 1.5-3.5 3.5-3.5C12.5 3.5 11 5 9 5z" fill="#74c365"/><circle cx="6.8" cy="8.6" r="1.6" fill="#f08f86"/></svg><b id="r0">0</b></div>
+  <div class="res" id="rw1" title="Wood"><svg viewBox="0 0 18 18"><rect x="1.5" y="5" width="15" height="8" rx="4" fill="#8a5a2b"/><ellipse cx="13.5" cy="9" rx="2.6" ry="3.6" fill="#d9b382"/><ellipse cx="13.5" cy="9" rx="1.1" ry="1.7" fill="#8a5a2b"/></svg><b id="r1">0</b></div>
+  <div class="res" id="rw2" title="Gold"><svg viewBox="0 0 18 18"><path d="M3 12l3-7h6l3 7-2 3H5z" fill="#e8b84a"/><path d="M6 5h6l-1.5 4h-3z" fill="#fbe08a"/></svg><b id="r2">0</b></div>
+  <div class="res" id="rwp" title="Population"><svg viewBox="0 0 18 18"><circle cx="9" cy="5.5" r="3.2" fill="#efe4c8"/><path d="M3 16c0-4 2.5-6 6-6s6 2 6 6z" fill="#efe4c8"/></svg><b id="rp">0/0</b></div>
+  <span id="clock">0:00</span>
+  <span id="side"></span>
+  <span class="sp"></span>
+  <button class="tb" id="bIdle" title="Select the next idle villager (press .)">Idle villagers<b id="idleN">0</b></button>
+  <button class="tb" id="bPause" title="Pause (press P)">Pause</button>
+  <button class="tb" id="bSound">Sound: on</button>
+  <button class="tb" id="bFull">Full screen</button>
+  <button class="tb" id="bQuit">Leave game</button>
+</div>
+<div id="msgs"></div>
+<div id="pause" hidden>Paused</div>
+
+<div id="bot" class="hud">
+  <div class="dock">
+    <div id="cmdw" class="well"><div id="tip"></div><div id="cmds"></div></div>
+    <div id="info" class="well"></div>
+    <div id="mmw"><canvas id="mm" width="576" height="288"></canvas></div>
+  </div>
+</div>
+
+<div id="menu" class="overlay">
+  <div class="mpanel">
+    <p class="kicker">Real-time strategy skirmish</p>
+    <h1>Emberhold</h1>
+    <div id="mMain">
+      <p class="lede">Gather, build, raise an army, and burn the enemy Town Center before they burn yours.</p>
+      <h2>Play against the computer</h2>
+      <div class="choices">
+        <button class="big" data-diff="easy">Easy<small>Leaves you alone for about 13 minutes, then light raids</small></button>
+        <button class="big" data-diff="normal">Standard<small>First attack after about 9 minutes</small></button>
+        <button class="big" data-diff="hard">Hard<small>Attacks from about 7 minutes with larger waves</small></button>
+      </div>
+      <h2>Play against a friend</h2>
+      <div class="choices"><button class="big" id="bLan">Two players on this network<small>One of you runs the game server on a Mac or PC</small></button></div>
+      <button class="plain" id="bHow">How to play</button>
+    </div>
+    <div id="mLan" hidden>
+      <h2>Two players on this network</h2>
+      <p class="note" id="lanText"></p>
+      <button class="plain" id="bLanBack">Back</button>
+    </div>
+    <div id="mHow" hidden>
+      <h2>How to play</h2>
+      <ul class="keys">
+        <li><b>Left-click</b> selects. <b>Drag</b> a box to select several units. <b>Double-click</b> selects all of that type on screen.</li>
+        <li><b>Right-click</b> gives the order that fits: move, gather, build, repair or attack. With a building selected it sets the gather point.</li>
+        <li><b>Move the camera with the mouse:</b> hold the <b>right button and drag</b> the map, push the pointer against a screen edge, or click the map in the corner. Arrow keys work too. The <b>wheel</b> or a trackpad pinch zooms.</li>
+        <li>Select villagers to see what they can build. Hold <b>Shift</b> to place several of the same building.</li>
+        <li><b>Q W E R / A S D F / Z X C V</b> press the matching button in the order grid.</li>
+        <li><b>.</b> next idle villager · <b>H</b> Town Center · <b>Space</b> jump to selection or last alarm · <b>Ctrl+1–9</b> save a group, <b>1–9</b> recall it · <b>Delete</b> removes your own unit or building · <b>P</b> pause.</li>
+        <li>Spearmen beat Knights, Knights beat Archers and Swordsmen, Archers beat infantry, Swordsmen wreck buildings.</li>
+        <li>You win when the enemy Town Center falls.</li>
+      </ul>
+      <button class="plain" id="bHowBack">Back</button>
+    </div>
+  </div>
+</div>
+
+<div id="end" class="overlay" hidden>
+  <div class="mpanel">
+    <p class="kicker" id="endK">Skirmish over</p>
+    <h1 id="endT">Victory</h1>
+    <p class="lede" id="endS"></p>
+    <table class="stats" id="endStats"></table>
+    <button class="plain" id="bAgain">Back to the menu</button>
+    <button class="plain" id="bView">Look over the map</button>
+  </div>
+</div>
+
+<div id="boot"><div><p class="kicker">Real-time strategy skirmish</p><h1>Emberhold</h1><p id="bootmsg">Preparing the battlefield…</p></div></div>
+
+<script>
+setTimeout(function () { if (!window.__booted) { var m = document.getElementById('bootmsg'); if (m) m.textContent = 'The 3D engine has not loaded yet. Check your internet connection, then reload the page.'; } }, 20000);
+</script>
+<script>
+/*__SIM__*/
+</script>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js';
+window.THREE = THREE;
+/*__CLIENT__*/
+</script>
+</body>
+</html>
