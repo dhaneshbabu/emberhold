@@ -14,7 +14,7 @@ const ACT = ['Idle', 'Moving', 'Fighting', 'Gathering', 'Building', 'Working', '
 const garN = b => b.gar ? (Array.isArray(b.gar) ? b.gar.length : 0) : (b.garN || 0);
 
 let R = null, W = null, mode = 'demo', demo = true, me = 0, running = false, paused = false, over = false, reveal = true;
-let dpr = 1, acc = 0, alpha = 1, last = 0, snapAt = 0, needCenter = false, demoAim = null;
+let dpr = 1, acc = 0, alpha = 1, last = 0, snapAt = 0, needCenter = false, demoAim = null, simHold = false;
 let sel = [], selSet = new Set(), groups = {}, placing = null, cmdMode = null, panning = null, rdown = null, mmDrag = false, lastClick = { t: 0, k: '' };
 const mouse = { x: 0, y: 0, wx: 0, wy: 0, in: false, down: false, sx: 0, sy: 0, drag: false };
 const keys = {};
@@ -332,7 +332,7 @@ function drawMinimap() {
 }
 
 /* ---------- interface ---------- */
-let hudSig = '', cmdSig = '', hudT = 0, quitArmed = 0;
+let hudSig = '', cmdSig = '', hudT = 0, quitArmed = 0, fpsN = 0, fpsT = 0;
 function showMsg(s, cls) { const m = $('msgs'); if (m.lastChild && m.lastChild.textContent === s && performance.now() - (m.lastT || 0) < 1500) return; m.lastT = performance.now(); const d = document.createElement('div'); d.className = 'msg ' + (cls || ''); d.textContent = s; m.appendChild(d); while (m.children.length > 4) m.removeChild(m.firstChild); setTimeout(() => d.remove(), 3400); }
 function costHTML(cost) { const p = []; for (let i = 0; i < 3; i++) if (cost[i]) p.push(cost[i] + ' ' + Sim.RNAME[i]); return p.join(' · '); }
 function barHTML(f, cls) { return '<div class="bar ' + (cls || (f > .6 ? '' : f > .3 ? 'mid' : 'low')) + '"><i style="width:' + Math.round(clamp(f, 0, 1) * 100) + '%"></i></div>'; }
@@ -392,7 +392,7 @@ function makeIcons() {
 }
 function hudTextures() {
   try {
-    const stone = TEX3.stone(31), wood = TEX3.planks(37), rw = document.createElement('canvas'); rw.width = rw.height = 256;
+    const stone = TEX3.panel(31), wood = TEX3.planks(37), rw = document.createElement('canvas'); rw.width = rw.height = 256;
     const g = rw.getContext('2d'); g.translate(128, 128); g.rotate(Math.PI / 2); g.drawImage(wood, -128, -128);
     document.documentElement.style.setProperty('--tex-stone', 'url(' + stone.toDataURL('image/jpeg', .82) + ')');
     document.documentElement.style.setProperty('--tex-wood', 'url(' + rw.toDataURL('image/jpeg', .82) + ')');
@@ -451,6 +451,7 @@ window.addEventListener('keydown', e => {
   if (e.key === 'h' || e.key === 'H') { const t = myTC(); if (t) { setSel([t.id]); centerOn(t.x, t.y); } return; }
   if (e.key === 'p' || e.key === 'P') { togglePause(); return; }
   if (e.key === 'b' || e.key === 'B') { toggleBell(); return; }
+  if (e.key === 'g' || e.key === 'G') { $('fps').hidden = !$('fps').hidden; return; }
   if (e.code === 'Space') { const es = selEnts(); if (es.length) centerOn(es[0].x, es[0].y); else if (lastAlert) centerOn(lastAlert.x, lastAlert.y); return; }
   const i = HOT.indexOf(e.key.toUpperCase()); if (i >= 0) runSlot(slots()[i]);
 });
@@ -514,7 +515,7 @@ function frame(now) {
   const dtm = Math.min(100, now - last || 16); last = now; const dt = dtm / 1000;
   if (running && W) {
     if (mode !== 'guest') {
-      if (!paused && !over) { acc += dtm; let n = 0; while (acc >= 50 && n < 4) { stepSim(); acc -= 50; n++; if (over) break; } if (n === 4) acc = 0; }
+      if (!paused && !over && !simHold) { acc += dtm; let n = 0; while (acc >= 50 && n < 4) { stepSim(); acc -= 50; n++; if (over) break; } if (n === 4) acc = 0; }
       alpha = paused || over ? 1 : Math.min(1, acc / 50);
     } else alpha = Math.min(1, (now - snapAt) / 100);
     if (demo) {
@@ -534,6 +535,7 @@ function frame(now) {
     let ghost = null;
     if (placing && !over && !demo) { const t = placeTile(); ghost = { k: placing.k, tx: t[0], ty: t[1], ok: placeOk(placing.k, t[0], t[1]) }; }
     R.frame({ W, t: now / 1000, dt, freeze: paused || over, alpha, me, reveal, vis, expl, sel: demo ? null : selSet, rally: rallyNow, ghost });
+    fpsN++; if (now - fpsT > 500) { if (!$('fps').hidden) $('fps').textContent = Math.round(fpsN * 1000 / (now - fpsT)) + ' fps'; fpsN = 0; fpsT = now; }
     drawOverlay();
     if (!demo) { updateHud(false); if ((now / 200 | 0) !== ((now - dtm) / 200 | 0)) drawMinimap(); }
   }
@@ -546,6 +548,6 @@ function boot() {
   $('boot').hidden = true; window.__booted = 1;
   requestAnimationFrame(frame);
 }
-window.__game = { get W() { return W; }, get R() { return R; }, newGame, issue, centerOn, state: () => ({ mode, me, over, sel, zoom: R.view.zoom, view: { x: R.view.x, z: R.view.z }, placing, paused }) };
+window.__game = { get W() { return W; }, get R() { return R; }, newGame, issue, centerOn, hold: v => { simHold = !!v; }, reveal: v => { reveal = !!v; updateFog(); }, advance: n => { for (let i = 0; i < n && !over; i++) stepSim(); }, state: () => ({ mode, me, over, sel, zoom: R.view.zoom, view: { x: R.view.x, z: R.view.z }, placing, paused }) };
 setTimeout(boot, 30);
 })();

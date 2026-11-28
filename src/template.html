@@ -31,7 +31,8 @@ body.demo .hud,body.demo #msgs{display:none !important}
 .res{display:flex;align-items:center;gap:6px;min-width:80px;padding:3px 10px 3px 6px;background:rgba(10,7,4,.74);border:1px solid #6a5130;border-radius:3px;box-shadow:inset 0 1px 3px rgba(0,0,0,.7);font-weight:700;font-variant-numeric:tabular-nums}
 .res svg{width:18px;height:18px;flex:none}
 .res.low b{color:var(--bad)}
-#clock{font-variant-numeric:tabular-nums;color:var(--muted);padding:0 6px}
+#clock,#fps{font-variant-numeric:tabular-nums;color:var(--muted);padding:0 6px}
+#fps[hidden]{display:none}
 #side{font-weight:700}
 .sp{flex:1}
 .tb{background:linear-gradient(#5c3f25,#3a2715);border:1px solid #8a6a3a;border-radius:3px;padding:3px 10px;height:27px;line-height:1;box-shadow:inset 0 1px 0 rgba(255,220,160,.18)}
@@ -47,13 +48,13 @@ body.demo .hud,body.demo #msgs{display:none !important}
 .msg.ok{border-left-color:var(--ok)}
 @keyframes fade{0%{opacity:0;transform:translateY(-4px)}8%{opacity:1;transform:none}80%{opacity:1}100%{opacity:0}}
 
-#bot{bottom:0;height:190px;background-color:#2b2722;background-image:linear-gradient(rgba(34,28,22,.55),rgba(10,8,6,.8)),var(--tex-stone,linear-gradient(#4a443b,#2b2722));background-size:auto,150px;
+#bot{bottom:0;height:190px;background-color:#2b2722;background-image:linear-gradient(rgba(34,28,22,.45),rgba(10,8,6,.72)),var(--tex-stone,linear-gradient(#4a443b,#2b2722));background-size:auto,200px;
   border-top:3px solid var(--gold-dk);box-shadow:inset 0 1px 0 rgba(255,214,140,.28),0 -4px 16px rgba(0,0,0,.6)}
 .dock{height:100%;max-width:1260px;margin:0 auto;display:flex;gap:14px;padding:10px 14px;align-items:stretch}
 .well{background:rgba(9,7,5,.84);border:1px solid #6b5a3a;border-radius:3px;box-shadow:inset 0 2px 9px rgba(0,0,0,.85),0 1px 0 rgba(255,220,160,.12)}
 #cmdw{flex:none;position:relative;width:252px;padding:9px}
-#cmds{display:grid;grid-template-columns:repeat(4,54px);grid-auto-rows:50px;gap:6px}
-.cb{position:relative;border:1px solid #5c4a2e;border-radius:3px;background-color:#2a1e12;background-size:48px 48px;background-position:center;background-repeat:no-repeat;padding:0;box-shadow:inset 0 0 0 1px rgba(255,220,150,.07),inset 0 -12px 16px rgba(0,0,0,.42)}
+#cmds{display:grid;grid-template-columns:repeat(4,54px);grid-auto-rows:46px;gap:5px 6px}
+.cb{position:relative;border:1px solid #5c4a2e;border-radius:3px;background-color:#2a1e12;background-size:44px 44px;background-position:center;background-repeat:no-repeat;padding:0;box-shadow:inset 0 0 0 1px rgba(255,220,150,.07),inset 0 -12px 16px rgba(0,0,0,.42)}
 .cb:hover{border-color:var(--gold);filter:brightness(1.18)}
 .cb.on{border-color:var(--gold);box-shadow:0 0 0 2px var(--gold-dk) inset}
 .cb.na{filter:grayscale(.9) brightness(.6)}
@@ -128,6 +129,7 @@ table.stats th{color:var(--muted);font-weight:500;font-size:13px}
   <div class="res" id="rwp" title="Population"><svg viewBox="0 0 18 18"><circle cx="9" cy="5.5" r="3.2" fill="#efe4c8"/><path d="M3 16c0-4 2.5-6 6-6s6 2 6 6z" fill="#efe4c8"/></svg><b id="rp">0/0</b></div>
   <span id="clock">0:00</span>
   <span id="side"></span>
+  <span id="fps" hidden></span>
   <span class="sp"></span>
   <button class="tb bell" id="bBell" title="Send the villagers back to work (press B)" hidden>All clear</button>
   <button class="tb" id="bIdle" title="Select the next idle villager (press .)">Idle villagers<b id="idleN">0</b></button>
@@ -176,7 +178,7 @@ table.stats th{color:var(--muted);font-weight:500;font-size:13px}
         <li><b>Move the camera with the mouse:</b> hold the <b>right button and drag</b> the map, push the pointer against a screen edge, or click the map in the corner. Arrow keys work too. The <b>wheel</b> or a trackpad pinch zooms.</li>
         <li>Select villagers to see what they can build. Hold <b>Shift</b> to place several of the same building.</li>
         <li><b>Q W E R / A S D F / Z X C V</b> press the matching button in the order grid.</li>
-        <li><b>.</b> next idle villager · <b>H</b> Town Center · <b>Space</b> jump to selection or last alarm · <b>Ctrl+1–9</b> save a group, <b>1–9</b> recall it · <b>Delete</b> removes your own unit or building · <b>P</b> pause.</li>
+        <li><b>.</b> next idle villager · <b>H</b> Town Center · <b>Space</b> jump to selection or last alarm · <b>Ctrl+1–9</b> save a group, <b>1–9</b> recall it · <b>Delete</b> removes your own unit or building · <b>P</b> pause · <b>G</b> shows the frame rate.</li>
         <li><b>B</b> rings the town bell: villagers shelter in the Town Center and houses, and each one inside the Town Center adds an arrow. Press <b>B</b> again for all clear. <b>Option + right-click</b> a house or the Town Center shelters the selected villagers there.</li>
         <li>Units ordered to move together march at the pace of the slowest. Farms hold 300 food, then reseed for 40 wood.</li>
         <li>Spearmen beat Knights, Knights beat Archers and Swordsmen, Archers beat infantry, Swordsmen wreck buildings.</li>

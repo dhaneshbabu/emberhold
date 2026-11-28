@@ -351,14 +351,28 @@ const BUILD = {
   farm(G) {
     G.field.poly([[-31, .3, 31], [31, .3, 31], [31, .3, -31], [-31, .3, -31]], WH, 64, [.5, .5]);
     G.dirt.box(-32, 0, 30, 32, 1.1, 32, gr(.8)); G.dirt.box(30, 0, -32, 32, 1.1, 32, gr(.8)); G.dirt.box(-32, 0, -32, 32, 1.1, -30, gr(.8)); G.dirt.box(-32, 0, -32, -30, 1.1, 32, gr(.8));
-    const r = Sim.rng32(5);
-    for (let row = 0; row < 7; row++) for (let i = 0; i < 9; i++) {
-      const x = -26 + i * 6.5 + (r() - .5) * 1.6, z = -22 + row * 8 + (r() - .5);
-      for (let k = 0; k < 3; k++) { const h = 4 + r() * 3, a = r() * 6.28; cyl(G.crop, x + Math.cos(a) * .9, .3, z + Math.sin(a) * .9, .75, 0, h, 4, lin(0x6f8a2a), 16); }
-    }
+    cropsInto(G.crop, 3);
     return 8;
   },
 };
+/* Farm crops by how much food is left: 3 full, 2 half, 1 stubble, 0 bare tilled soil. */
+function cropsInto(g, level) {
+  if (!level) { g.box(-.1, .25, -.1, .1, .3, .1, gr(.3)); return g; }
+  const r = Sim.rng32(5), hk = [0, .32, .62, 1][level], ripe = [0, .9, .55, .25][level];
+  for (let row = 0; row < 7; row++) for (let i = 0; i < 9; i++) {
+    const x = -26 + i * 6.5 + (r() - .5) * 1.6, z = -22 + row * 8 + (r() - .5);
+    for (let k = 0; k < 3; k++) {
+      const h = (4 + r() * 3) * hk, a = r() * 6.28, sk = r();
+      if (level === 1 && sk < .45) continue;
+      const cg = [0.44 + ripe * .3, 0.54 + ripe * .08, 0.16 + ripe * .02];
+      cyl(g, x + Math.cos(a) * .9, .3, z + Math.sin(a) * .9, .75, 0, h, 4, cg, 16);
+      if (level === 3 && sk > .5) blob(g, x + Math.cos(a) * .9, .3 + h * .86, z + Math.sin(a) * .9, .42, .9, .42, 0, lin(0xc9a84a));
+    }
+  }
+  return g;
+}
+const cropGeo = {};
+function farmCrops(level) { return cropGeo[level] || (cropGeo[level] = cropsInto(new GB(), level).geo()); }
 const BH = {};
 const cache = {};
 function building(k) {
@@ -366,14 +380,42 @@ function building(k) {
   const G = newSet(), H = BUILD[k](G); BH[k] = H;
   return cache[k] = { H, parts: toParts(G) };
 }
-function scaffold(k) {
-  const d = Sim.BD[k], hx = d.w * 16 - 1.5, hz = d.h * 16 - 1.5, H = Math.min(62, building(k).H * .62), g = new GB(), D = gr(.62);
-  const nx = Math.max(1, Math.round(hx / 12)), nz = Math.max(1, Math.round(hz / 12));
-  for (let i = 0; i <= nx; i++) for (const z of [-hz, hz]) { const x = -hx + i * 2 * hx / nx; g.box(x - .6, 0, z - .6, x + .6, H, z + .6, D); }
-  for (let i = 1; i < nz; i++) for (const x of [-hx, hx]) { const z = -hz + i * 2 * hz / nz; g.box(x - .6, 0, z - .6, x + .6, H, z + .6, D); }
-  for (const y of [H * .34, H * .68, H - 1]) { g.box(-hx - .5, y, hz - .3, hx + .5, y + 1, hz + 1.3, gr(.75)); g.box(hx - .3, y, -hz - .5, hx + 1.3, y + 1, hz + .5, gr(.75)); g.box(-hx - .5, y, -hz - 1.3, hx + .5, y + 1, -hz + .3, gr(.75)); g.box(-hx - 1.3, y, -hz - .5, -hx + .3, y + 1, hz + .5, gr(.75)); }
-  for (let i = 0; i < nx; i++) { const x0 = -hx + i * 2 * hx / nx, x1 = x0 + 2 * hx / nx, L = Math.hypot(x1 - x0, H * .34), b = new GB(); b.box(-L / 2, -.4, -.3, L / 2, .4, .3, D); g.append(b, T((x0 + x1) / 2, H * .17, hz + .5).multiply(_m.makeRotationZ(Math.atan2(H * .34, x1 - x0) * (i & 1 ? -1 : 1)))); }
-  return g.geo();
+/* Construction: footings and stakes, then a timber frame sized to each building's walls and roof. */
+const FRAME = { house: [0, 0, 44, 36, 23.6, 17, 'x'], tc: [0, 0, 74, 74, 42, 0, 'tc'], barracks: [0, -13, 80, 54, 30, 20, 'x'], range: [0, -24, 82, 34, 26, 15, 'x'], stable: [0, -15, 76, 50, 25, 20, 'x'], store: [0, 0, 40, 30, 20.2, 11, 'x'], tower: [0, 0, 24, 24, 70, 0, 'tower'] };
+const conCache = {};
+function construct(k) {
+  if (conCache[k]) return conCache[k];
+  const f = FRAME[k]; if (!f) return conCache[k] = null;
+  const [cx, cz, sx, sz, h, rh, kind] = f, hx = sx / 2, hz = sz / 2, G = newSet(), fr = new GB(), D = gr(.95), L = gr(1.12), r = Sim.rng32(k.length * 31 + 7);
+  const post = (x, z, y0, y1, w) => { w = w || .9; fr.box(cx + x - w, y0, cz + z - w, cx + x + w, y1, cz + z + w, D); };
+  const beam = (x0, z0, x1, z1, y, w) => { w = w || .7; fr.box(cx + Math.min(x0, x1) - w, y - w, cz + Math.min(z0, z1) - w, cx + Math.max(x0, x1) + w, y + w, cz + Math.max(z0, z1) + w, L); };
+  const brace = (x0, y0, z0, x1, y1, z1) => { const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0, len = Math.hypot(dx, dy, dz), b = new GB(); b.box(-.5, 0, -.5, .5, len, .5, D); const m = T(cx + x0, y0, cz + z0); const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(dx / len, dy / len, dz / len)); m.multiply(_m.makeRotationFromQuaternion(q)); fr.append(b, m); };
+  const sides = (X, Z, y0, y1, step) => {
+    const nx = Math.max(1, Math.round(2 * X / step)), nz = Math.max(1, Math.round(2 * Z / step));
+    for (let i = 0; i <= nx; i++) { const x = -X + i * 2 * X / nx; post(x, -Z, y0, y1); post(x, Z, y0, y1); }
+    for (let i = 1; i < nz; i++) { const z = -Z + i * 2 * Z / nz; post(-X, z, y0, y1); post(X, z, y0, y1); }
+    for (const y of [y0 + (y1 - y0) * .48, y1]) { beam(-X, -Z, X, -Z, y); beam(-X, Z, X, Z, y); beam(-X, -Z, -X, Z, y); beam(X, -Z, X, Z, y); }
+    for (let i = 0; i < nx; i++) { const x0 = -X + i * 2 * X / nx, x1 = x0 + 2 * X / nx; if (i % 2) { brace(x0, y0, Z + .2, x1, y0 + (y1 - y0) * .48, Z + .2); brace(x1, y0, -Z - .2, x0, y0 + (y1 - y0) * .48, -Z - .2); } }
+    for (let i = 0; i < nz; i++) { const z0 = -Z + i * 2 * Z / nz, z1 = z0 + 2 * Z / nz; if (!(i % 2)) { brace(X + .2, y0, z0, X + .2, y0 + (y1 - y0) * .48, z1); brace(-X - .2, y0, z1, -X - .2, y0 + (y1 - y0) * .48, z0); } }
+  };
+  let top = h;
+  if (kind === 'x') {
+    sides(hx, hz, 0, h, 13);
+    const n = Math.max(2, Math.round(sx / 12));
+    for (let i = 0; i <= n; i++) { const x = -hx + i * sx / n; brace(x, h, -hz, x, h + rh, 0); brace(x, h, hz, x, h + rh, 0); }
+    beam(-hx, 0, hx, 0, h + rh); top = h + rh;
+  } else if (kind === 'tc') {
+    sides(37, 37, 0, 42, 14); sides(15, 15, 42, 86, 15); beam(-37, -37, 37, -37, 26); top = 86;
+  } else { sides(12, 12, 0, 70, 12); sides(12, 12, 0, 35, 12); top = 70; }
+  // footing: a low stone curb, corner stakes with string, and the materials waiting to go up
+  const fx = hx + 1.5, fz = hz + 1.5;
+  for (const [x0, z0, x1, z1] of [[-fx, -fz, fx, -fz + 2.4], [-fx, fz - 2.4, fx, fz], [-fx, -fz, -fx + 2.4, fz], [fx - 2.4, -fz, fx, fz]]) G.stone.box(cx + x0, 0, cz + z0, cx + x1, 1.3, cz + z1, gr(.8));
+  for (const [x, z] of [[-fx - 2, -fz - 2], [fx + 2, -fz - 2], [fx + 2, fz + 2], [-fx - 2, fz + 2]]) G.wood.box(cx + x - .4, 0, cz + z - .4, cx + x + .4, 6, cz + z + .4, gr(.75));
+  for (const [x0, z0, x1, z1] of [[-fx - 2, -fz - 2, fx + 2, -fz - 2], [fx + 2, -fz - 2, fx + 2, fz + 2], [-fx - 2, fz + 2, fx + 2, fz + 2], [-fx - 2, -fz - 2, -fx - 2, fz + 2]]) G.plain.box(cx + Math.min(x0, x1) - .08, 4.6, cz + Math.min(z0, z1) - .08, cx + Math.max(x0, x1) + .08, 4.75, cz + Math.max(z0, z1) + .08, lin(0xe8dcc0));
+  const px = cx + fx - 9, pz = cz + fz + 7;
+  logs(G, px - 8, pz - 2, 12);
+  for (let i = 0; i < 7; i++) { const x = px + 6 + (i % 3) * 3.4 - 3, z = pz - 4 + ((i / 3) | 0) * 3.2, y = i > 4 ? 2.4 : 0; G.stone.box(x - 1.5, y, z - 1.4, x + 1.5, y + 2.3, z + 1.4, gr(.75 + r() * .25)); }
+  return conCache[k] = { found: toParts(G), frame: fr.geo(), top };
 }
 function rubble(w) {
   const G = newSet(), r = Sim.rng32(w * 97 + 3), R = w * 14;
@@ -382,24 +424,40 @@ function rubble(w) {
   return toParts(G);
 }
 /* ---------- nature ---------- */
+/* Leaf cards scattered over a crown blob: they poke out past the core so the outline is ragged. */
+function cards(g, cx, cy, cz, rx, ry, rz, n, size, r, sprite, lo, hi) {
+  for (let i = 0; i < n; i++) {
+    let dx, dy, dz; do { dx = r() * 2 - 1; dy = r() * 2 - 1; dz = r() * 2 - 1; } while (dx * dx + dy * dy + dz * dz > 1 || dy < -.55);
+    const d = nrm([dx, dy, dz]), k = .8 + r() * .32, p = [cx + d[0] * rx * k, cy + d[1] * ry * k, cz + d[2] * rz * k];
+    const yaw = r() * 6.283, el = .35 + r() * .8, n0 = nrm([Math.cos(yaw) * Math.cos(el) * .7 + d[0] * .5, Math.sin(el) * .7 + d[1] * .5, Math.sin(yaw) * Math.cos(el) * .7 + d[2] * .5]);
+    let ax = nrm(cross(n0, Math.abs(n0[1]) > .95 ? [1, 0, 0] : [0, 1, 0])); const roll = r() * 6.283, ay0 = cross(n0, ax);
+    ax = [ax[0] * Math.cos(roll) + ay0[0] * Math.sin(roll), ax[1] * Math.cos(roll) + ay0[1] * Math.sin(roll), ax[2] * Math.cos(roll) + ay0[2] * Math.sin(roll)]; const ay = cross(n0, ax);
+    const h = size * (.75 + r() * .5) / 2, sx = sprite != null ? sprite : (r() * 3) | 0, u0 = (sx % 2) * .5, v0 = (sx >> 1) * .5;
+    const q = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [p[0] + (ax[0] * a + ay[0] * b) * h, p[1] + (ax[1] * a + ay[1] * b) * h, p[2] + (ax[2] * a + ay[2] * b) * h]);
+    const shade = lo + (hi - lo) * Math.max(0, Math.min(1, (d[1] + .6) / 1.5)) * (.85 + r() * .3), cl = [shade, shade, shade];
+    const uv = [[u0 + .01, v0 + .49], [u0 + .49, v0 + .49], [u0 + .49, v0 + .01], [u0 + .01, v0 + .01]];
+    g.vtx(q[0], d, uv[0], cl); g.vtx(q[1], d, uv[1], cl); g.vtx(q[2], d, uv[2], cl);
+    g.vtx(q[0], d, uv[0], cl); g.vtx(q[2], d, uv[2], cl); g.vtx(q[3], d, uv[3], cl);
+  }
+}
 function trees() {
   const ao = (lo, hi, y0, y1) => (d, p) => { const k = lo + Math.max(0, Math.min(1, (p[1] - y0) / (y1 - y0))) * (hi - lo) + d[1] * .1; return [k, k, k]; };
-  const out = {};
-  { const t = new GB(), c = new GB();
-    cyl(t, 0, 0, 0, 2.6, 1.7, 28, 8, WH, 16);
-    for (const a of [0, 2.1, 4.2]) { const r0 = new GB(); cyl(r0, 0, 0, 0, 1.4, .3, 6, 5, WH, 16); t.append(r0, M4().makeRotationY(a).multiply(T(2, 0, 0)).multiply(_m.makeRotationZ(-1.0))); }
-    [[0, 41, 0, 14, 11, 14], [-8, 34, 4, 9.5, 8, 9.5], [7, 35, -5, 10, 8.5, 10], [5, 32, 7, 8.5, 7.5, 8.5], [-5, 33, -7, 8.5, 7.5, 8.5], [1, 48, 1, 9, 7, 9]]
-      .forEach((b, i) => blob(c, b[0], b[1], b[2], b[3], b[4], b[5], 1, WH, .34, i * 13 + 1, null, ao(.5, 1.18, 26, 55), 18));
-    out.oak = { trunk: t.geo(), crown: c.geo() };
-  }
-  { const t = new GB(), c = new GB(); cyl(t, 0, 0, 0, 2.1, .7, 40, 7, WH, 16);
-    [[13.5, 12, 15], [11.4, 20, 14], [9, 28, 13], [6.4, 35.5, 12], [3.6, 42.5, 10]].forEach(([r, y, h], i) => coneJag(c, 0, y, 0, r, h, 10, i * 7 + 3));
-    out.pine = { trunk: t.geo(), crown: c.geo() };
-  }
-  { const t = new GB(), c = new GB(); cyl(t, 0, 0, 0, 1.6, .9, 36, 7, [1.75, 1.7, 1.6], 16);
-    blob(c, 0, 39, 0, 9, 15, 9, 1, WH, .3, 5, null, ao(.55, 1.2, 26, 56), 16); blob(c, 3, 29, -2, 7, 8, 7, 1, WH, .3, 9, null, ao(.55, 1.2, 22, 46), 16); blob(c, -3, 31, 3, 6.5, 8, 6.5, 1, WH, .3, 13, null, ao(.55, 1.2, 22, 46), 16);
-    out.birch = { trunk: t.geo(), crown: c.geo() };
-  }
+  const out = [], branch = (t, a, y, len, tilt, r0) => { const b = new GB(); cyl(b, 0, 0, 0, r0, r0 * .35, len, 5, WH, 16); t.append(b, M4().makeTranslation(0, y, 0).multiply(_m.makeRotationY(a)).multiply(_m2.makeRotationZ(-tilt))); };
+  const broad = (seed, trunkH, trunkR, blobs, density, bark) => {
+    const r = Sim.rng32(seed), t = new GB(), c = new GB(), l = new GB();
+    cyl(t, 0, 0, 0, trunkR, trunkR * .62, trunkH, 8, bark || WH, 16);
+    for (const a of [0, 2.1, 4.2]) { const r0 = new GB(); cyl(r0, 0, 0, 0, trunkR * .55, .3, 6, 5, bark || WH, 16); t.append(r0, M4().makeRotationY(a + r()).multiply(T(trunkR * .7, 0, 0)).multiply(_m.makeRotationZ(-1.0))); }
+    for (let i = 0; i < 4; i++) branch(t, r() * 6.28, trunkH * (.62 + r() * .3), 7 + r() * 5, .7 + r() * .4, trunkR * .42);
+    blobs.forEach((b, i) => { blob(c, b[0], b[1], b[2], b[3] * .88, b[4] * .86, b[5] * .88, 1, WH, .32, seed + i * 13, null, ao(.42, .95, trunkH - 4, trunkH + 22), 18); cards(l, b[0], b[1], b[2], b[3], b[4], b[5], Math.round(density * (b[3] + b[4]) / 2), 8.5, r, null, .55, 1.12); });
+    return { trunk: t.geo(), crown: c.geo(), leaves: l.geo() };
+  };
+  out.push(broad(11, 28, 2.6, [[0, 41, 0, 14, 11, 14], [-8, 34, 4, 9.5, 8, 9.5], [7, 35, -5, 10, 8.5, 10], [5, 32, 7, 8.5, 7.5, 8.5], [-5, 33, -7, 8.5, 7.5, 8.5], [1, 48, 1, 9, 7, 9]], 1.9));
+  { const r = Sim.rng32(23), t = new GB(), c = new GB(), l = new GB(); cyl(t, 0, 0, 0, 2.1, .7, 40, 7, WH, 16);
+    [[13.5, 12, 15], [11.4, 20, 14], [9, 28, 13], [6.4, 35.5, 12], [3.6, 42.5, 10]].forEach(([rr, y, h], i) => { coneJag(c, 0, y, 0, rr * .92, h, 10, i * 7 + 3); for (let j = 0; j < Math.round(rr * 1.3); j++) { const a = r() * 6.283, d = rr * (.78 + r() * .2), lc = new GB(); cards(lc, Math.cos(a) * d * .7, y + 1.5 + r() * 2, Math.sin(a) * d * .7, rr * .35, 1.8, rr * .35, 1, 7.5, r, 3, .5, 1.05); l.append(lc, M4()); } });
+    out.push({ trunk: t.geo(), crown: c.geo(), leaves: l.geo() }); }
+  out.push(broad(31, 30, 1.6, [[0, 41, 0, 8.5, 13, 8.5], [3, 31, -2, 7, 8, 7], [-3, 33, 3, 6.5, 8, 6.5]], 2.1, [1.75, 1.7, 1.6]));
+  out.push(broad(47, 32, 2.3, [[2, 44, 1, 12, 12, 11], [-7, 38, -3, 9, 9, 9], [8, 37, 5, 8.5, 8, 8.5], [-2, 52, -2, 8, 7, 8], [4, 30, -6, 7, 6.5, 7]], 1.8));
+  out.push(broad(59, 12, 1.5, [[0, 18, 0, 8.5, 7.5, 8.5], [3.5, 14, 2.5, 6, 5, 6], [-3.2, 15, -2, 6, 5.5, 6]], 2.0));
   return out;
 }
 function resources() {
@@ -422,53 +480,14 @@ function decor() {
   for (let i = 0; i < 9; i++) { const a = r() * 6.28, d = r() * 2.2; cyl(tuft, Math.cos(a) * d, 0, Math.sin(a) * d, .5, 0, 2.8 + r() * 2.6, 3, lin(0x48702a), 16); }
   const fl = new GB(); for (let i = 0; i < 7; i++) { const a = r() * 6.28, d = r() * 3; blob(fl, Math.cos(a) * d, 1 + r() * .8, Math.sin(a) * d, .8, .55, .8, 0, WH); }
   const shrub = new GB(); blob(shrub, 0, 3, 0, 5, 3.6, 5, 1, WH, .35, 9, null, (d, p) => { const k = .5 + p[1] / 6 * .6; return [k, k, k]; }); blob(shrub, 3.2, 2.3, 2, 3.5, 2.6, 3.5, 1, WH, .35, 4, null, (d, p) => { const k = .5 + p[1] / 5 * .6; return [k, k, k]; });
-  return { rock: rock.geo(), tuft: tuft.geo(), flowers: fl.geo(), shrub: shrub.geo() };
-}
-/* ---------- units: separate parts, posed every frame ---------- */
-function unitParts() {
-  const P = {}, add = (k, mat, n, fn) => { const g = new GB(); fn(g); P[k] = { geo: g.geo(), mat, n }; };
-  add('leg', 'plain', 2, g => { cyl(g, 0, -8.3, 0, 1.0, 1.32, 8.3, 7, WH); g.box(-1.3, -9.6, -1.15, 2.5, -7.9, 1.15, gr(.36)); });
-  add('torso', 'plain', 1, g => { tbox(g, 0, 7.6, 1.95, 2.55, 2.2, 3.15, WH); g.box(-2.08, -.1, -2.68, 2.08, 1.05, 2.68, gr(.38)); g.box(2.0, .1, -.5, 2.25, .95, .5, lin(0xc8a040)); });
-  add('skirt', 'plain', 1, g => tbox(g, -4.0, 0, 2.5, 3.1, 1.96, 2.56, gr(.9)));
-  add('tabard', 'plain', 1, g => { tbox(g, -3.8, 6.3, 2.22, 2.9, 2.36, 2.96, WH); g.box(2.35, 1.2, -.9, 2.55, 4.6, .9, gr(1.9)); g.box(2.35, 2.4, -1.8, 2.55, 3.4, 1.8, gr(1.9)); });
-  add('head', 'plain', 1, g => { blob(g, 0, 0, 0, 2.3, 2.45, 2.3, 1, WH); g.box(1.9, -.6, -.42, 2.75, .45, .42, gr(.92)); });
-  add('cap', 'plain', 1, g => { blob(g, -.25, .55, 0, 2.6, 2.1, 2.6, 1, WH, 0, 0, d => d[1] > -.1); cyl(g, -.25, .45, 0, 3.0, 2.9, .5, 10, gr(.85), 32, 'tb'); });
-  add('hood', 'plain', 1, g => { blob(g, -.3, .35, 0, 2.75, 2.85, 2.75, 1, WH, 0, 0, d => d[0] < .62); g.box(-2.9, -3.6, -2.5, .2, -1.3, 2.5, gr(.92)); });
-  add('helmCone', 'metal', 1, g => { cyl(g, 0, .2, 0, 2.75, 2.7, 1.1, 10, gr(.85), 32, ''); cyl(g, 0, 1.3, 0, 2.7, 0, 3.6, 10, WH); g.box(2.35, -1.7, -.35, 2.95, 1.2, .35, gr(.9)); });
-  add('helmGreat', 'metal', 1, g => { cyl(g, 0, -2.6, 0, 2.8, 2.75, 5.3, 10, WH, 32, 't'); g.box(2.55, .15, -1.9, 2.9, .85, 1.9, gr(.12)); g.box(2.6, -2.2, -.3, 2.95, 1.6, .3, gr(.8)); });
-  add('plume', 'plain', 1, g => blob(g, -.9, 4.6, 0, 1.3, 2.6, 1, 1, WH, .2, 3));
-  add('arm', 'plain', 2, g => { blob(g, 0, 0, 0, 1.35, 1.35, 1.35, 1, WH); cyl(g, 0, -6.9, 0, .95, 1.15, 6.9, 7, WH); });
-  add('hand', 'plain', 2, g => blob(g, 0, 0, 0, 1.0, 1.05, 1.0, 1, WH));
-  add('shieldR', 'plain', 1, g => { const t = new GB(); cyl(t, 0, 0, 0, 4.2, 4.2, .7, 14, gr(.5), 32, 'tb', WH); blob(t, 0, .9, 0, 1.1, .55, 1.1, 1, gr(.55)); g.append(t, M4().makeRotationX(-Math.PI / 2)); });
-  add('shieldK', 'plain', 1, g => { prism(g, [[-3.4, 4.6], [3.4, 4.6], [3.7, 1.2], [2.5, -3], [0, -7.6], [-2.5, -3], [-3.7, 1.2]], -.35, .35, WH, gr(.55), gr(.5)); g.box(-.7, -6, -.48, .7, 4.4, -.35, gr(1.8)); g.box(-3.2, .4, -.48, 3.2, 1.8, -.35, gr(1.8)); });
-  add('spear', 'metal', 1, g => { const t = new GB(); cyl(t, 0, -9, 0, .34, .34, 26, 5, lin(0x6e4c2c)); cyl(t, 0, 17, 0, .9, 0, 4, 5, gr(1.15)); g.append(t, M4().makeRotationZ(-Math.PI / 2)); });
-  add('sword', 'metal', 1, g => { const t = new GB(); cyl(t, 0, -1.6, 0, .38, .38, 2, 5, lin(0x3b2a1c)); t.box(-.3, .3, -1.9, .3, .9, 1.9, gr(.75)); t.box(-.55, .9, -.15, .55, 10.2, .15, gr(1.3)); blob(t, 0, -1.9, 0, .6, .6, .6, 0, gr(.8)); g.append(t, M4().makeRotationZ(-Math.PI / 2)); });
-  add('bow', 'plain', 1, g => {
-    const R0 = 9, br = lin(0x6b4423), n = 7;
-    for (let i = 0; i < n; i++) { const a0 = -1.05 + i * 2.1 / n, a1 = a0 + 2.1 / n, p0 = [R0 * Math.sin(a0), R0 * (1 - Math.cos(a0))], p1 = [R0 * Math.sin(a1), R0 * (1 - Math.cos(a1))], L = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]), b = new GB(); b.box(-L / 2 - .1, -.35, -.35, L / 2 + .1, .35, .35, br); g.append(b, T((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2, 0).multiply(_m.makeRotationZ(Math.atan2(p1[1] - p0[1], p1[0] - p0[0])))); }
-    const ty = R0 * (1 - Math.cos(1.05)), tx = R0 * Math.sin(1.05); g.box(-tx, ty - .08, -.08, tx, ty + .08, .08, gr(1.1));
-  });
-  add('quiver', 'plain', 1, g => { cyl(g, 0, 0, 0, 1.3, 1.4, 7.5, 7, lin(0x6b4423), 32, 'b'); for (let i = 0; i < 5; i++) g.box(-.8 + (i % 3) * .7, 7.5, -.6 + (i >> 1) * .5, -.4 + (i % 3) * .7, 9.3, -.3 + (i >> 1) * .5, lin(0xe8e0cc)); });
-  add('axe', 'metal', 1, g => { const t = new GB(); cyl(t, 0, -1, 0, .32, .32, 10.5, 5, lin(0x6e4c2c)); g.append(t, M4().makeRotationZ(-Math.PI / 2)); g.box(7.4, -3, -.28, 9.7, .4, .28, gr(1.1)); });
-  add('pick', 'metal', 1, g => { const t = new GB(); cyl(t, 0, -1, 0, .32, .32, 10.5, 5, lin(0x6e4c2c)); g.append(t, M4().makeRotationZ(-Math.PI / 2)); g.box(8.5, -3.8, -.35, 9.6, 3.8, .35, gr(1)); });
-  add('hammer', 'metal', 1, g => { const t = new GB(); cyl(t, 0, -1, 0, .32, .32, 9, 5, lin(0x6e4c2c)); g.append(t, M4().makeRotationZ(-Math.PI / 2)); g.box(6.8, -1.3, -1.2, 10, 1.3, 1.2, gr(.85)); });
-  add('hoe', 'metal', 1, g => { const t = new GB(); cyl(t, 0, -4, 0, .3, .3, 16, 5, lin(0x6e4c2c)); g.append(t, M4().makeRotationZ(-Math.PI / 2)); g.box(11, -3.2, -1.2, 12.2, 0, 1.2, gr(1)); });
-  add('basket', 'plain', 1, g => { cyl(g, 0, -3.2, 0, 1.8, 2.3, 2.8, 8, lin(0xa47c46), 32, 'b'); blob(g, 0, -.4, 0, 1.9, .9, 1.9, 1, lin(0xb3263c)); });
-  add('carryLogs', 'plain', 1, g => { const t = new GB(); for (const [x, y] of [[-3.3, 6.8], [-3.6, 8.9], [-2.6, 8.4]]) cyl(t, x, -4.8, y, 1.1, 1.1, 9.6, 6, lin(0x7a5232), 16, 'tb', lin(0xd1aa72)); g.append(t, M4().makeRotationX(-Math.PI / 2)); });
-  add('carrySack', 'plain', 1, g => { blob(g, -3.5, 5.2, 0, 1.9, 2.9, 2.3, 1, lin(0xcdb38a), .2, 3); blob(g, -3.5, 8, 0, 1.2, .8, 1.2, 0, lin(0xf2c94c)); });
-  add('carryBasket', 'plain', 1, g => { cyl(g, -3.6, 2.6, 0, 1.9, 2.3, 4.2, 8, lin(0xa47c46), 32, 'b'); blob(g, -3.6, 6.8, 0, 2, .9, 2, 1, lin(0xb3263c)); });
-  add('hBody', 'plain', 1, g => { blob(g, 0, 12.6, 0, 8.6, 4.5, 3.9, 1, WH, .1, 3); blob(g, 5.4, 12.9, 0, 4.4, 4.4, 3.8, 1, WH, .1, 5); blob(g, -5.4, 13.3, 0, 4.7, 4.4, 4.1, 1, WH, .1, 7); });
-  add('hNeck', 'plain', 1, g => { cyl(g, 0, 0, 0, 2.6, 1.7, 8.4, 8, WH); g.box(-2.3, .5, -.45, -1.3, 8.6, .45, gr(.3)); });
-  add('hHead', 'plain', 1, g => { blob(g, 2.4, 0, 0, 3.7, 1.75, 1.5, 1, WH); blob(g, 5.6, -.5, 0, 1.5, 1.35, 1.25, 1, gr(.75)); cyl(g, .6, 1.2, .8, .5, 0, 1.8, 4, gr(.85)); cyl(g, .6, 1.2, -.8, .5, 0, 1.8, 4, gr(.85)); });
-  add('hLeg', 'plain', 4, g => { cyl(g, 0, -9, 0, .8, 1.2, 9, 6, WH); cyl(g, 0, -10.3, 0, 1.05, 1.0, 1.3, 6, gr(.25), 32, 'b'); });
-  add('hTail', 'plain', 1, g => cyl(g, 0, -9.5, 0, .45, 1.4, 9.5, 6, gr(.32)));
-  add('capar', 'plain', 1, g => { tbox(g, 7.4, 13.6, 9.9, 5.0, 9.5, 4.65, WH); g.box(-10.0, 7.2, -5.1, 10.0, 8.5, 5.1, gr(1.7)); tbox(g, 7.4, 13.6, 2.2, 5.1, 2.2, 4.7, gr(.95), 9.6, 0); });
-  add('saddle', 'plain', 1, g => { g.box(-3.2, 16.0, -2.7, 2.6, 17.2, 2.7, lin(0x5a3a22)); g.box(1.9, 16.5, -1.6, 3.2, 18.6, 1.6, lin(0x5a3a22)); });
-  return P;
+  const reeds = new GB(), rr = Sim.rng32(19);
+  for (let i = 0; i < 13; i++) { const a = rr() * 6.28, d = rr() * 2.4, h = 5 + rr() * 6, b = new GB(); cyl(b, 0, 0, 0, .3, 0, h, 3, lin(0x55702e), 16); for (let j = 0; j < b.c.length; j += 3) { const t = b.p[j + 1] / h; b.c[j] = .55 + t * .5; b.c[j + 1] = .62 + t * .35; b.c[j + 2] = .45 + t * .1; } reeds.append(b, M4().makeTranslation(Math.cos(a) * d, 0, Math.sin(a) * d).multiply(_m.makeRotationZ((rr() - .5) * .5)).multiply(_m2.makeRotationX((rr() - .5) * .5))); }
+  for (let i = 0; i < 3; i++) { const a = rr() * 6.28, d = rr() * 1.6, h = 7 + rr() * 3, x = Math.cos(a) * d, z = Math.sin(a) * d; cyl(reeds, x, 0, z, .14, .1, h, 3, lin(0x6a7a3a)); cyl(reeds, x, h, z, .42, .42, 1.8, 6, lin(0x5a3a1e), 16, 't'); }
+  return { rock: rock.geo(), tuft: tuft.geo(), flowers: fl.geo(), shrub: shrub.geo(), reeds: reeds.geo() };
 }
 function arrowGeo() { const g = new GB(); const t = new GB(); cyl(t, 0, -6, 0, .26, .26, 12, 4, lin(0x7a5a36)); cyl(t, 0, 6, 0, .7, 0, 2.2, 4, gr(.75)); t.box(-.9, -6.4, -.08, .9, -3.8, .08, lin(0xe8e0cc)); t.box(-.08, -6.4, -.9, .08, -3.8, .9, lin(0xe8e0cc)); g.append(t, M4().makeRotationZ(-Math.PI / 2)); return g.geo(); }
 function ringGeo() { const g = new THREE.RingGeometry(.84, 1, 40); g.rotateX(-Math.PI / 2); return g; }
 function frameGeo() { const g = new GB(), o = 1, i = .93, y = 0; g.poly([[-o, y, o], [o, y, o], [o, y, i], [-o, y, i]]); g.poly([[-o, y, -i], [o, y, -i], [o, y, -o], [-o, y, -o]]); g.poly([[i, y, i], [o, y, i], [o, y, -i], [i, y, -i]]); g.poly([[-o, y, i], [-i, y, i], [-i, y, -i], [-o, y, -i]]); return g.geo(); }
 function rallyGeo() { const g = new GB(); cyl(g, 0, 0, 0, .5, .4, 20, 5, gr(.3)); g.box(.4, 13, -.2, 8.6, 19.4, .2, WH); return g.geo(); }
-return { building, scaffold, rubble, trees, resources, decor, unitParts, arrowGeo, ringGeo, frameGeo, rallyGeo, BH, lin, GB };
+return { building, construct, farmCrops, rubble, trees, resources, decor, arrowGeo, ringGeo, frameGeo, rallyGeo, BH, lin, GB, helpers: { cyl, blob, tbox, prism, coneJag, newSet, toParts, T, M4 } };
 })();

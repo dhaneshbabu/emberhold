@@ -209,30 +209,98 @@ function bil(g, n, x, y) {
   const xi = x | 0, yi = y | 0, fx = x - xi, fy = y - yi, i = yi * n + xi;
   return (g[i] * (1 - fx) + g[i + 1] * fx) * (1 - fy) + (g[i + n] * (1 - fx) + g[i + n + 1] * fx) * fy;
 }
+/* Water mask at 8 samples per tile, Gaussian-smoothed. The waterline is drawn where it reaches 0.75, which keeps
+   rounded shores inside the water tiles, so units never look as if they stand in water. */
+const WM = 512;
+function waterMask(tiles) {
+  const n = Sim.MW, k = WM / n, a = new Float32Array(WM * WM), b = new Float32Array(WM * WM), sig = 2.7, R = 8, ker = [];
+  for (let y = 0; y < WM; y++) for (let x = 0; x < WM; x++) a[y * WM + x] = tiles[((y / k) | 0) * n + ((x / k) | 0)] === Sim.WATER ? 1 : 0;
+  let ks = 0; for (let i = -R; i <= R; i++) { const v = Math.exp(-i * i / (2 * sig * sig)); ker.push(v); ks += v; } for (let i = 0; i < ker.length; i++) ker[i] /= ks;
+  for (let y = 0; y < WM; y++) for (let x = 0; x < WM; x++) { let t = 0; for (let i = -R; i <= R; i++) { const xx = x + i < 0 ? 0 : x + i >= WM ? WM - 1 : x + i; t += a[y * WM + xx] * ker[i + R]; } b[y * WM + x] = t; }
+  for (let y = 0; y < WM; y++) for (let x = 0; x < WM; x++) { let t = 0; for (let i = -R; i <= R; i++) { const yy = y + i < 0 ? 0 : y + i >= WM ? WM - 1 : y + i; t += b[yy * WM + x] * ker[i + R]; } a[y * WM + x] = t; }
+  // every water tile keeps at least a small round pool, so a lone water tile never hides as dry land
+  for (let y = 0; y < WM; y++) for (let x = 0; x < WM; x++) { const tx = (x / k) | 0, ty = (y / k) | 0; if (tiles[ty * n + tx] !== Sim.WATER) continue; const d = Math.hypot((x + .5) / k - tx - .5, (y + .5) / k - ty - .5), t = Math.max(0, Math.min(1, (.46 - d) / .24)); a[y * WM + x] = Math.max(a[y * WM + x], .97 * t * t * (3 - 2 * t)); }
+  return a;
+}
 /* Ground colour for the whole map, plus the smoothed water mask used for shorelines. */
 function terrain(tiles, seed) {
   const n = Sim.MW, S = 1024, k = S / n;
-  const water = new Float32Array(n * n), forest = new Float32Array(n * n);
-  for (let i = 0; i < n * n; i++) { water[i] = tiles[i] === Sim.WATER ? 1 : 0; forest[i] = tiles[i] === Sim.TREE ? 1 : 0; }
-  const wB = blur(water, n, 2), fB = blur(forest, n, 2);
-  for (let i = 0; i < n * n; i++) wB[i] = Math.max(wB[i], water[i] * .62);
+  const forest = new Float32Array(n * n);
+  for (let i = 0; i < n * n; i++) forest[i] = tiles[i] === Sim.TREE ? 1 : 0;
+  const wM = waterMask(tiles), fB = blur(forest, n, 2), wk = WM / S;
   const G = 128, g1 = new Float32Array(G * G), g2 = new Float32Array(G * G), g3 = new Float32Array(G * G);
   for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) { const i = y * G + x; g1[i] = fbm(x / 18, y / 18, seed, 4); g2[i] = fbm(x / 11 + 50, y / 11, seed + 9, 4); g3[i] = fbm(x / 4, y / 4, seed + 21, 2); }
   const c = cnv(S, S), r = rng(seed + 4);
   pix(c, (x, y) => {
-    const tx = x / k - .5, ty = y / k - .5, w = bil(wB, n, tx, ty), f = bil(fB, n, tx, ty), gx = x / S * G - .5, gy = y / S * G - .5;
+    const tx = x / k - .5, ty = y / k - .5, w = bil(wM, WM, x * wk - .5, y * wk - .5), f = bil(fB, n, tx, ty), gx = x / S * G - .5, gy = y / S * G - .5;
     const lush = bil(g1, G, gx, gy), dz = bil(g2, G, gx, gy), fine = bil(g3, G, gx, gy);
     let R = 92, Gc = 140, B = 52;
     const dry = smooth(.5, .8, lush); R += dry * 52; Gc += dry * 18; B += dry * 6;
     const deep = smooth(.5, .2, lush); R -= deep * 22; Gc -= deep * 16; B -= deep * 10;
     const fv = (fine - .5) * 18 + (r() - .5) * 6; R += fv; Gc += fv; B += fv * .6;
-    const dd = smooth(.63, .73, dz) * (1 - smooth(.08, .25, w)) * .82; R = mix(R, 138, dd); Gc = mix(Gc, 112, dd); B = mix(B, 74, dd);
+    const dd = smooth(.63, .73, dz) * (1 - smooth(.05, .2, w)) * .82; R = mix(R, 138, dd); Gc = mix(Gc, 112, dd); B = mix(B, 74, dd);
     const ff = smooth(.12, .62, f) * .82; R = mix(R, 74, ff); Gc = mix(Gc, 86, ff); B = mix(B, 44, ff);
-    const sand = smooth(.14, .32, w); R = mix(R, 202, sand); Gc = mix(Gc, 182, sand); B = mix(B, 128, sand);
-    const wet = smooth(.36, .5, w); R = mix(R, 128, wet); Gc = mix(Gc, 118, wet); B = mix(B, 92, wet);
+    const sand = smooth(.16, .42, w); R = mix(R, 198, sand); Gc = mix(Gc, 180, sand); B = mix(B, 130, sand);
+    const wet = smooth(.5, .72, w); R = mix(R, 132, wet); Gc = mix(Gc, 122, wet); B = mix(B, 96, wet);
+    const bed = smooth(.75, .95, w); R = mix(R, 70, bed); Gc = mix(Gc, 92, bed); B = mix(B, 84, bed);
     return [R, Gc, B];
   });
-  return { canvas: c, water: wB };
+  return { canvas: c, water: wM, wsize: WM };
 }
-return { stone, plaster, thatch, tiles, slate, planks, dirt, field, bark, leaves, rock, grass, decal, terrain, fbm, vn, h2 };
+/* Calm flagstones for the command panel: low contrast so the buttons and text stand out. */
+function panel(seed) {
+  const S = 256, c = cnv(S, S), g = c.getContext('2d'), r = rng(seed);
+  g.fillStyle = '#4a4640'; g.fillRect(0, 0, S, S);
+  let y = 0;
+  for (const rh of [58, 70, 62, 66]) {
+    const x0 = r() * 60; let x = x0;
+    while (x < x0 + S - 1) {
+      let w = 70 + r() * 70; if (x + w > x0 + S - 40) w = x0 + S - x;
+      const k = .94 + r() * .1, yy = y, ww = w;
+      wrap(S, x, yy, Math.max(ww, rh) + 4, (px, py) => { g.fillStyle = C(74 * k, 70 * k, 64 * k); g.fillRect(px + 1, py + 1, ww - 2, rh - 2); g.fillStyle = 'rgba(255,240,220,.05)'; g.fillRect(px + 1, py + 1, ww - 2, 1); g.fillStyle = 'rgba(0,0,0,.22)'; g.fillRect(px, py + rh - 1.5, ww, 1.5); g.fillRect(px + ww - 1.5, py, 1.5, rh); });
+      x += w;
+    }
+    y += rh;
+  }
+  pix(c, (x, y, R, G, B) => { const n = (fbm(x / 24, y / 24, seed, 3, 8) - .5) * 14 + (r() - .5) * 8; return [R + n, G + n, B + n * .9]; });
+  return c;
+}
+/* Leaf clusters with cut-out edges: three broadleaf sprites and one pine sprite in a 2x2 atlas. */
+function leafAtlas(seed) {
+  const S = 512, H = 256, c = cnv(S, S), g = c.getContext('2d'), r = rng(seed);
+  const pal = [[58, 104, 40], [74, 124, 46], [44, 84, 30], [92, 142, 54], [66, 112, 42], [106, 152, 62], [52, 92, 34]];
+  const leaf = (x, y, L, W, a, col) => {
+    g.save(); g.translate(x, y); g.rotate(a);
+    const gd = g.createLinearGradient(0, -W, 0, W); gd.addColorStop(0, C(col[0] * 1.25, col[1] * 1.2, col[2] * 1.1)); gd.addColorStop(1, C(col[0] * .78, col[1] * .8, col[2] * .8));
+    g.fillStyle = gd; g.beginPath(); g.moveTo(0, 0); g.bezierCurveTo(L * .3, -W, L * .75, -W * .8, L, 0); g.bezierCurveTo(L * .75, W * .8, L * .3, W, 0, 0); g.fill();
+    g.strokeStyle = 'rgba(20,40,10,.35)'; g.lineWidth = 1; g.beginPath(); g.moveTo(L * .08, 0); g.lineTo(L * .92, 0); g.stroke();
+    g.restore();
+  };
+  for (let sp = 0; sp < 3; sp++) {
+    const ox = (sp % 2) * H, oy = (sp >> 1) * H, cx = ox + H / 2, cy = oy + H / 2;
+    g.save(); g.beginPath(); g.rect(ox, oy, H, H); g.clip();
+    for (let i = 0; i < 70; i++) {
+      const a = r() * 6.283, d = Math.sqrt(r()) * 86, x = cx + Math.cos(a) * d * .55, y = cy + Math.sin(a) * d * .55 + 6;
+      leaf(x, y, 30 + r() * 26, 9 + r() * 6, a + (r() - .5) * .9, pal[(r() * pal.length) | 0]);
+    }
+    g.restore();
+  }
+  { const ox = H, oy = H, cx = ox + H / 2; g.save(); g.beginPath(); g.rect(ox, oy, H, H); g.clip();
+    for (let b = 0; b < 9; b++) { const by = oy + 40 + b * 20 + r() * 6, bl = 70 + r() * 40; g.strokeStyle = C(52, 40, 28); g.lineWidth = 3; g.beginPath(); g.moveTo(cx - bl, by + 12); g.quadraticCurveTo(cx, by - 6, cx + bl, by + 12); g.stroke();
+      for (let i = 0; i < 70; i++) { const t = r() * 2 - 1, x = cx + t * bl, y = by + 12 * t * t - 6 + 12 * (1 - t * t) * 0 , a = Math.PI / 2 + (r() - .5) * 1.4, l = 12 + r() * 12, p = [[34, 74, 44], [44, 88, 50], [28, 62, 38], [58, 100, 58]][(r() * 4) | 0]; g.strokeStyle = C(p[0], p[1], p[2]); g.lineWidth = 2.2; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke(); } }
+    g.restore(); }
+  return c;
+}
+/* Ring mail: rows of small overlapping rings. */
+function mail(seed) {
+  const S = 128, c = cnv(S, S), g = c.getContext('2d'), r = rng(seed);
+  g.fillStyle = '#5c6066'; g.fillRect(0, 0, S, S);
+  for (let row = -1; row < 17; row++) for (let i = -1; i < 17; i++) {
+    const x = i * 8 + (row & 1) * 4, y = row * 8;
+    g.strokeStyle = 'rgba(20,22,26,.85)'; g.lineWidth = 2.2; g.beginPath(); g.ellipse(x + 4, y + 4.6, 3.6, 3.2, 0, 0, 7); g.stroke();
+    const k = 190 + r() * 40; g.strokeStyle = C(k, k + 4, k + 10); g.lineWidth = 1.3; g.beginPath(); g.ellipse(x + 4, y + 4, 3.4, 3.0, 0, 3.4, 6.1); g.stroke();
+  }
+  return c;
+}
+return { stone, plaster, thatch, tiles, slate, planks, dirt, field, bark, leaves, rock, grass, decal, terrain, waterMask, bil, mail, leafAtlas, panel, fbm, vn, h2 };
 })();
