@@ -38,6 +38,8 @@ body.demo .hud,body.demo #msgs{display:none !important}
 .tb:hover{border-color:var(--gold);color:#fff}
 .tb b{color:var(--warn);margin-left:4px}
 .tb[hidden]{display:none}
+.tb.bell{background:linear-gradient(#7a5a1c,#4a3410);border-color:var(--gold);color:#fff3c8;animation:pulse 1.2s ease-in-out infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 2px rgba(214,171,79,.55),inset 0 1px 0 rgba(255,220,160,.18)}}
 
 #msgs{position:absolute;top:50px;left:50%;transform:translateX(-50%);z-index:6;display:flex;flex-direction:column;align-items:center;gap:4px;pointer-events:none}
 .msg{background:rgba(12,9,6,.88);border:1px solid #6b5a3a;border-left:3px solid var(--warn);padding:4px 12px;border-radius:3px;font-weight:500;animation:fade 3.4s forwards}
@@ -127,6 +129,7 @@ table.stats th{color:var(--muted);font-weight:500;font-size:13px}
   <span id="clock">0:00</span>
   <span id="side"></span>
   <span class="sp"></span>
+  <button class="tb bell" id="bBell" title="Send the villagers back to work (press B)" hidden>All clear</button>
   <button class="tb" id="bIdle" title="Select the next idle villager (press .)">Idle villagers<b id="idleN">0</b></button>
   <button class="tb" id="bPause" title="Pause (press P)">Pause</button>
   <button class="tb" id="bSound">Sound: on</button>
@@ -174,6 +177,8 @@ table.stats th{color:var(--muted);font-weight:500;font-size:13px}
         <li>Select villagers to see what they can build. Hold <b>Shift</b> to place several of the same building.</li>
         <li><b>Q W E R / A S D F / Z X C V</b> press the matching button in the order grid.</li>
         <li><b>.</b> next idle villager · <b>H</b> Town Center · <b>Space</b> jump to selection or last alarm · <b>Ctrl+1–9</b> save a group, <b>1–9</b> recall it · <b>Delete</b> removes your own unit or building · <b>P</b> pause.</li>
+        <li><b>B</b> rings the town bell: villagers shelter in the Town Center and houses, and each one inside the Town Center adds an arrow. Press <b>B</b> again for all clear. <b>Option + right-click</b> a house or the Town Center shelters the selected villagers there.</li>
+        <li>Units ordered to move together march at the pace of the slowest. Farms hold 300 food, then reseed for 40 wood.</li>
         <li>Spearmen beat Knights, Knights beat Archers and Swordsmen, Archers beat infantry, Swordsmen wreck buildings.</li>
         <li>You win when the enemy Town Center falls.</li>
       </ul>

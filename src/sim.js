@@ -7,6 +7,8 @@ const RES_OF = [-1, 1, 2, 0, -1];          // tile type -> resource index (0 foo
 const TILE_OF = [BERRY, TREE, GOLD];
 const AMT0 = [0, 100, 450, 150, 0];
 const RATE = [0.62, 0.58, 0.5], FARM_RATE = 0.5, CARRY = 10;
+const FARM_FOOD = 300, RESEED = [0, 40, 0];            // food per sowing, cost to reseed
+const GAR = { tc: 15, house: 5 }, TC_ARROWS = 6;         // villagers sheltered, most arrows a full Town Center fires
 const RNAME = ['food', 'wood', 'gold'];
 
 const UD = {
@@ -79,7 +81,7 @@ function create(seed, opts) {
   const tiles = genMap(seed);
   const w = { seed, tick: 0, tiles, amt: new Float32Array(N), occ: new Int32Array(N), blk: new Uint8Array(N), ents: new Map(), nid: 1, players: [], proj: [], events: [], tchg: [], winner: -1, ais: [], pb: 0, r: rng32(seed ^ 0x5bd1e995) };
   for (let i = 0; i < N; i++) { w.amt[i] = AMT0[tiles[i]]; w.blk[i] = tiles[i] ? 1 : 0; }
-  for (let p = 0; p < 2; p++) w.players.push({ res: [200, 260, 100], pop: 0, cap: 0, kills: 0, lost: 0, razed: 0, alert: -999, housed: -999, gm: 1 });
+  for (let p = 0; p < 2; p++) w.players.push({ res: [200, 260, 100], pop: 0, cap: 0, kills: 0, lost: 0, razed: 0, alert: -999, housed: -999, gm: 1, bell: 0 });
   const tcs = [[8, 8], [MW - 11, MH - 11]];
   for (let p = 0; p < 2; p++) {
     const [tx, ty] = tcs[p]; addBld(w, 'tc', p, tx, ty, true);
@@ -89,16 +91,16 @@ function create(seed, opts) {
   return w;
 }
 function mirror(seed) {
-  return { seed, tick: 0, tiles: genMap(seed), amt: null, occ: new Int32Array(N), ents: new Map(), players: [0, 1].map(() => ({ res: [0, 0, 0], pop: 0, cap: 0, kills: 0, lost: 0, razed: 0 })), winner: -1 };
+  return { seed, tick: 0, tiles: genMap(seed), amt: null, occ: new Int32Array(N), ents: new Map(), players: [0, 1].map(() => ({ res: [0, 0, 0], pop: 0, cap: 0, kills: 0, lost: 0, razed: 0, bell: 0 })), winner: -1 };
 }
 function addUnit(w, k, o, x, y) {
   const d = UD[k];
-  const e = { id: w.nid++, k, o, u: 1, x, y, px: x, py: y, hp: d.hp, st: 'idle', act: 0, face: o ? Math.PI : 0, cd: 0, carry: 0, ct: 0, gr: -1, gx: 0, gy: 0, gb: 0, tgt: 0, path: null, pi: 0, gk: null, rp: 0, rpc: 0, part: false, bd: 0, bt: 0, am: null, dx: 0, dy: 0, anch: false, hit: -999 };
+  const e = { id: w.nid++, k, o, u: 1, x, y, px: x, py: y, hp: d.hp, st: 'idle', act: 0, face: o ? Math.PI : 0, cd: 0, carry: 0, ct: 0, gr: -1, gx: 0, gy: 0, gb: 0, tgt: 0, path: null, pi: 0, gk: null, rp: 0, rpc: 0, part: false, bd: 0, bt: 0, am: null, dx: 0, dy: 0, anch: false, hit: -999, gs: 0, gar: 0, prev: null };
   w.ents.set(e.id, e); w.players[o].pop++; return e;
 }
 function addBld(w, k, o, tx, ty, done) {
   const d = BD[k];
-  const e = { id: w.nid++, k, o, u: 0, tx, ty, x: (tx + d.w / 2) * TS, y: (ty + d.h / 2) * TS, hp: done ? d.hp : Math.max(1, d.hp * 0.05), prog: done ? 1 : 0, done: !!done, q: [], qt: 0, rx: -1, ry: -1, cd: 0, worker: 0, hit: -999 };
+  const e = { id: w.nid++, k, o, u: 0, tx, ty, x: (tx + d.w / 2) * TS, y: (ty + d.h / 2) * TS, hp: done ? d.hp : Math.max(1, d.hp * 0.05), prog: done ? 1 : 0, done: !!done, q: [], qt: 0, rx: -1, ry: -1, cd: 0, worker: 0, hit: -999, food: k === 'farm' ? FARM_FOOD : 0, gar: [] };
   e.px = e.x; e.py = e.y;
   for (let y = ty; y < ty + d.h; y++) for (let x = tx; x < tx + d.w; x++) { const i = y * MW + x; w.occ[i] = e.id; w.blk[i] = d.walk ? 0 : d.gate ? 2 + o : 1; }
   w.ents.set(e.id, e); if (done && d.pop) w.players[o].cap += d.pop; return e;
@@ -189,7 +191,7 @@ function tryPos(w, e, nx, ny) {
   return false;
 }
 function stepTo(w, e, tx, ty) {   // 1 arrived, 0 moving, -1 blocked
-  const dx = tx - e.x, dy = ty - e.y, d = Math.hypot(dx, dy), s = UD[e.k].spd * DT;
+  const sp = UD[e.k].spd, dx = tx - e.x, dy = ty - e.y, d = Math.hypot(dx, dy), s = (e.gs && (e.st === 'move' || e.st === 'amove') ? Math.min(sp, e.gs) : sp) * DT;
   if (d < 0.01) return 1;
   e.face = Math.atan2(dy, dx);
   if (d <= s) return tryPos(w, e, tx, ty) ? 1 : -1;
@@ -223,7 +225,7 @@ function approach(w, e, R, reach, key, exp) {
 /* ---------- combat ---------- */
 function damage(a, t, ranged) { const td = t.u ? UD[t.k] : BD[t.k]; let d = a.atk; if (a.bonus && a.bonus[td.cls]) d *= a.bonus[td.cls]; d -= ranged ? td.pa : td.ma; return d < 1 ? 1 : d; }
 function hurt(w, t, dm, src, so) {
-  if (!w.ents.has(t.id)) return;
+  if (!w.ents.has(t.id) || (t.u && t.gar)) return;
   t.hp -= dm; t.hit = w.tick;
   const P = w.players[t.o];
   if (w.tick - P.alert > 160) { P.alert = w.tick; w.events.push({ e: 'alert', o: t.o, x: t.x | 0, y: t.y | 0 }); }
@@ -239,11 +241,13 @@ function kill(w, t, by) {
   if (t.u) {
     P.pop--; P.lost++; if (by >= 0 && by !== t.o) w.players[by].kills++;
     if (t.gb) { const f = w.ents.get(t.gb); if (f && f.worker === t.id) f.worker = 0; }
+    if (t.gar) { const b = w.ents.get(t.gar); if (b && b.gar) { const i = b.gar.indexOf(t.id); if (i >= 0) b.gar.splice(i, 1); } }
     w.events.push({ e: 'die', x: t.x | 0, y: t.y | 0, k: t.k, o: t.o, f: +t.face.toFixed(2), id: t.id });
   } else {
     const d = BD[t.k];
     for (let y = t.ty; y < t.ty + d.h; y++) for (let x = t.tx; x < t.tx + d.w; x++) { const i = y * MW + x; w.occ[i] = 0; w.blk[i] = w.tiles[i] ? 1 : 0; }
     if (t.done && d.pop) P.cap -= d.pop;
+    if (t.gar && t.gar.length) ejectAll(w, t, false);
     if (by >= 0 && by !== t.o) w.players[by].razed++;
     w.events.push({ e: 'col', x: t.x | 0, y: t.y | 0, k: t.k, o: t.o, w: d.w });
     if (t.k === 'tc' && w.winner < 0) w.winner = 1 - t.o;
@@ -260,7 +264,7 @@ function fire(w, e, t, d) {
 function acquire(w, e, rad, inclB) {
   let best = null, bd = rad * rad, bestB = null, bbd = bd;
   for (const t of w.ents.values()) {
-    if (t.o === e.o) continue;
+    if (t.o === e.o || (t.u && t.gar)) continue;
     const dx = t.x - e.x, dy = t.y - e.y, d2 = dx * dx + dy * dy;
     if (t.u) { if (d2 < bd) { bd = d2; best = t; } }
     else if (inclB && t.k !== 'wall' && t.k !== 'gate') { const s = BD[t.k].w * TS * 0.5, dd = Math.max(0, Math.sqrt(d2) - s); if (dd * dd < bbd) { bbd = dd * dd; bestB = t; } }
@@ -276,7 +280,7 @@ function nearEnemyBld(w, e, rad) {
 /* ---------- units ---------- */
 function reset(w, e) {
   if (e.gb) { const f = w.ents.get(e.gb); if (f && f.worker === e.id) f.worker = 0; }
-  e.path = null; e.gk = null; e.am = null; e.tgt = 0; e.gb = 0; e.gr = -1; e.rp = 0; e.st = 'idle';
+  e.path = null; e.gk = null; e.am = null; e.tgt = 0; e.gb = 0; e.gr = -1; e.rp = 0; e.gs = 0; e.st = 'idle';
 }
 function findRes(w, cx, cy, type, maxR) {
   let best = null, bd = 1e9;
@@ -298,9 +302,75 @@ function resList(w, cx, cy, type, R) {
 }
 function farmBusy(w, f, e) { if (!f.worker || f.worker === e.id) return false; const o = w.ents.get(f.worker); return !!(o && o.gb === f.id && (o.st === 'gather' || o.st === 'return')); }
 function freeFarm(w, e) {
-  let best = null, bd = 1e18;
-  for (const f of w.ents.values()) { if (f.u || f.o !== e.o || f.k !== 'farm' || !f.done || farmBusy(w, f, e)) continue; const d = (f.x - e.x) ** 2 + (f.y - e.y) ** 2; if (d < bd) { bd = d; best = f; } }
+  const ok = w.players[e.o].res[1] >= RESEED[1]; let best = null, bd = 1e18;
+  for (const f of w.ents.values()) {
+    if (f.u || f.o !== e.o || f.k !== 'farm' || !f.done || farmBusy(w, f, e) || (f.food <= 0 && !ok)) continue;
+    const d = (f.x - e.x) ** 2 + (f.y - e.y) ** 2 + (f.food <= 0 ? 1e9 : 0); if (d < bd) { bd = d; best = f; }
+  }
   return best;
+}
+/* An exhausted farm sows itself again for 40 wood, if the owner has it. */
+function reseed(w, f) {
+  const R = w.players[f.o].res; if (R[1] < RESEED[1]) return false;
+  R[1] -= RESEED[1]; f.food = FARM_FOOD; w.events.push({ e: 'reseed', o: f.o, x: f.x | 0, y: f.y | 0 }); return true;
+}
+/* ---------- shelter: Town Center and houses ---------- */
+function incoming(w, b) { let n = 0; for (const u of w.ents.values()) if (u.u && u.st === 'enter' && u.tgt === b.id) n++; return n; }
+function roomIn(w, b) { return b.done && GAR[b.k] ? GAR[b.k] - b.gar.length - incoming(w, b) : 0; }
+function shelterFor(w, e, skip) {
+  let best = null, bd = 1e18;
+  for (const b of w.ents.values()) { if (b.u || b.o !== e.o || b.id === skip || roomIn(w, b) <= 0) continue; const d = (b.x - e.x) ** 2 + (b.y - e.y) ** 2; if (d < bd) { bd = d; best = b; } }
+  return best;
+}
+function enterB(w, e, b) {
+  const P = w.players[e.o];
+  if (BD[b.k].drop && e.carry >= 1) { P.res[e.ct] += Math.round(e.carry); e.carry = 0; }
+  if (e.gb) { const f = w.ents.get(e.gb); if (f && f.worker === e.id) f.worker = 0; }
+  b.gar.push(e.id); e.gar = b.id; e.st = 'gar'; e.path = null; e.gk = null; e.x = e.px = b.x; e.y = e.py = b.y;
+}
+function savePrev(e) { if (e.st !== 'enter' && e.st !== 'gar' && !e.prev) e.prev = { st: e.st, gr: e.gr, gx: e.gx, gy: e.gy, gb: e.gb, tgt: e.tgt, dx: e.dx, dy: e.dy }; }
+/* Back to whatever the villager was doing before the bell. */
+function restoreTask(w, u) {
+  const p = u.prev; u.prev = null; reset(w, u); if (!p) return;
+  if (p.st === 'gather' || p.st === 'return') {
+    if (p.gb) { const f = w.ents.get(p.gb); if (f && f.o === u.o && f.k === 'farm') { u.st = 'gather'; u.gb = f.id; u.gr = 0; if (u.ct !== 0) u.carry = 0; u.ct = 0; } return; }
+    if (p.gr < 0) return;
+    const type = TILE_OF[p.gr]; let gx = p.gx, gy = p.gy;
+    if (w.tiles[gy * MW + gx] !== type) { const nt = findRes(w, gx, gy, type, 9); if (!nt) return; gx = nt[0]; gy = nt[1]; }
+    u.st = 'gather'; u.gr = p.gr; u.gx = gx; u.gy = gy; if (u.ct !== p.gr) u.carry = 0; u.ct = p.gr; return;
+  }
+  if (p.st === 'build') { const b = w.ents.get(p.tgt); if (b && b.o === u.o && !b.u && (!b.done || b.hp < BD[b.k].hp)) { u.st = 'build'; u.tgt = b.id; } return; }
+  if (p.st === 'move') { u.st = 'move'; u.dx = p.dx; u.dy = p.dy; }
+}
+function ejectAll(w, b, restore) {
+  const P = w.players[b.o], ids = b.gar.slice(); b.gar.length = 0;
+  for (const id of ids) {
+    const u = w.ents.get(id); if (!u) continue;
+    const sp = spawnPos(w, b); u.gar = 0; u.st = 'idle'; u.x = u.px = sp[0] + ((u.id * 7) % 9) - 4; u.y = u.py = sp[1] + ((u.id * 13) % 9) - 4;
+    if (restore) restoreTask(w, u);
+    else if (P.bell) { const s = shelterFor(w, u); if (s) { u.st = 'enter'; u.tgt = s.id; } }
+  }
+}
+/* Town bell: every villager heads for the nearest shelter with room, nearest first. */
+function ringBell(w, p) {
+  const P = w.players[p]; P.bell = 1;
+  const vs = [], bs = [];
+  for (const e of w.ents.values()) { if (e.o !== p) continue; if (e.u) { if (e.k === 'vil' && !e.gar && e.st !== 'enter') vs.push(e); } else if (e.done && GAR[e.k]) bs.push(e); }
+  const room = new Map(bs.map(b => [b.id, roomIn(w, b)])), pairs = [];
+  for (let i = 0; i < vs.length; i++) for (const b of bs) pairs.push([(b.x - vs[i].x) ** 2 + (b.y - vs[i].y) ** 2, i, b]);
+  pairs.sort((a, b) => a[0] - b[0]);
+  const done = new Uint8Array(vs.length); let n = 0;
+  for (const [, i, b] of pairs) { if (done[i] || room.get(b.id) <= 0) continue; done[i] = 1; room.set(b.id, room.get(b.id) - 1); const e = vs[i]; savePrev(e); reset(w, e); e.st = 'enter'; e.tgt = b.id; n++; }
+  w.events.push({ e: 'bell', o: p, n, left: vs.length - n });
+}
+function allClear(w, p) {
+  const P = w.players[p]; P.bell = 0;
+  for (const e of Array.from(w.ents.values())) {
+    if (e.o !== p) continue;
+    if (!e.u && e.gar && e.gar.length) ejectAll(w, e, true);
+    else if (e.u && e.st === 'enter' && e.prev) restoreTask(w, e);
+  }
+  w.events.push({ e: 'clear', o: p });
 }
 function nearestDrop(w, e) {
   let best = null, bd = 1e18;
@@ -321,6 +391,14 @@ function afterTarget(w, e) {
 function unitTick(w, e) {
   const d = UD[e.k]; e.act = e.st === 'idle' ? 0 : 5; if (e.cd > 0) e.cd -= DT;
   switch (e.st) {
+    case 'gar': e.act = 6; if (e.hp < d.hp && (w.tick + e.id) % TPS === 0) e.hp = Math.min(d.hp, e.hp + 1); break;
+    case 'enter': {
+      const b = w.ents.get(e.tgt);
+      if (!b || b.o !== e.o || !b.done || !GAR[b.k] || b.gar.length >= GAR[b.k]) { const s = shelterFor(w, e, b ? b.id : 0); if (s) { e.tgt = s.id; e.gk = null; e.path = null; } else if (e.prev) restoreTask(w, e); else reset(w, e); break; }
+      const r = approach(w, e, rectOf(b), 10, 'e' + b.id, 1);
+      if (r === 1) enterB(w, e, b); else if (r === 2) { const s = shelterFor(w, e, b.id); if (s) { e.tgt = s.id; e.gk = null; e.path = null; } else if (e.prev) restoreTask(w, e); else reset(w, e); }
+      break;
+    }
     case 'idle':
       if (e.k !== 'vil' && (w.tick + e.id) % 6 === 0) { const t = acquire(w, e, d.los * TS + 16, true); if (t) { e.tgt = t.id; e.st = 'atk'; e.gk = null; } }
       break;
@@ -357,10 +435,14 @@ function unitTick(w, e) {
         if (!f) { reset(w, e); break; }
         if (!f.done) { e.st = 'build'; e.tgt = f.id; e.gk = null; break; }
         if (farmBusy(w, f, e)) { const nf = freeFarm(w, e); if (nf) { e.gb = nf.id; e.gk = null; e.path = null; } else reset(w, e); break; }
+        if (f.food <= 0 && !reseed(w, f)) { msg(w, e.o, 'Not enough wood to reseed the farm (40 wood)'); if (e.carry >= 1) { e.gr = -1; e.st = 'return'; e.gk = null; e.path = null; } else reset(w, e); break; }
         f.worker = e.id;
         const R = rectOf(f); R.x0 += 12; R.y0 += 12; R.x1 -= 12; R.y1 -= 12;
         const r = approach(w, e, R, 1, 'f' + f.id, 0);
-        if (r === 1) { e.act = 3; e.carry += FARM_RATE * w.players[e.o].gm * DT; } else if (r === 2) reset(w, e);
+        if (r === 1) {
+          e.act = 3; const a = Math.min(FARM_RATE * w.players[e.o].gm * DT, f.food); e.carry += a; f.food -= a;
+          if (f.food <= 0.001) { f.food = 0; if (!reseed(w, f)) { msg(w, e.o, 'A farm ran out. It needs 40 wood to reseed'); if (e.carry >= 1) { e.gr = -1; e.st = 'return'; e.gk = null; e.path = null; } else reset(w, e); } }
+        } else if (r === 2) reset(w, e);
         break;
       }
       const ti = e.gy * MW + e.gx, type = TILE_OF[e.gr];
@@ -449,9 +531,9 @@ function bldTick(w, b) {
   if (d.atk) {
     if (b.cd > 0) b.cd -= DT;
     else if ((w.tick + b.id) % 4 === 0) {
-      let best = null, bd = d.rng * d.rng;
-      for (const t of w.ents.values()) { if (!t.u || t.o === b.o) continue; const dd = (t.x - b.x) ** 2 + (t.y - b.y) ** 2; if (dd < bd) { bd = dd; best = t; } }
-      if (best) { b.cd = d.rof; fire(w, b, best, d); }
+      const n = b.k === 'tc' ? Math.min(TC_ARROWS, 1 + b.gar.length) : 1, r2 = d.rng * d.rng, list = [];
+      for (const t of w.ents.values()) { if (!t.u || t.o === b.o || t.gar) continue; const dd = (t.x - b.x) ** 2 + (t.y - b.y) ** 2; if (dd < r2) list.push([dd, t]); }
+      if (list.length) { list.sort((p, q) => p[0] - q[0]); b.cd = d.rof; for (let i = 0; i < n; i++) fire(w, b, list[i % Math.min(list.length, 3)][1], d); }
     }
   }
 }
@@ -469,6 +551,18 @@ function formation(w, p, us, x, y) {
   }
   return out;
 }
+/* Give each unit the slot that keeps its place in the group, so nobody crosses through the others. */
+function matchSlots(us, slots) {
+  const n = us.length; if (n < 2) return [0];
+  let cx = 0, cy = 0, sx = 0, sy = 0; for (let i = 0; i < n; i++) { cx += us[i].x; cy += us[i].y; sx += slots[i][0]; sy += slots[i][1]; } cx /= n; cy /= n; sx /= n; sy /= n;
+  let rU = 1, rS = 1; for (let i = 0; i < n; i++) { rU = Math.max(rU, Math.hypot(us[i].x - cx, us[i].y - cy)); rS = Math.max(rS, Math.hypot(slots[i][0] - sx, slots[i][1] - sy)); }
+  const k = Math.min(1, rS / rU), pairs = [];
+  for (let i = 0; i < n; i++) { const dx = sx + (us[i].x - cx) * k, dy = sy + (us[i].y - cy) * k; for (let j = 0; j < n; j++) pairs.push([(slots[j][0] - dx) ** 2 + (slots[j][1] - dy) ** 2, i, j]); }
+  pairs.sort((a, b) => a[0] - b[0]);
+  const out = new Array(n).fill(-1), used = new Uint8Array(n); let left = n;
+  for (const q of pairs) { if (out[q[1]] >= 0 || used[q[2]]) continue; out[q[1]] = q[2]; used[q[2]] = 1; if (!--left) break; }
+  return out;
+}
 function pay(w, p, cost) {
   const R = w.players[p].res;
   for (let i = 0; i < 3; i++) if (R[i] < cost[i]) { msg(w, p, 'Not enough ' + RNAME[i]); return false; }
@@ -477,12 +571,12 @@ function pay(w, p, cost) {
 function cmd(w, p, c) {
   if (!c || (p !== 0 && p !== 1)) return;
   const own = ids => (Array.isArray(ids) ? ids : []).map(i => w.ents.get(i)).filter(e => e && e.o === p);
-  const units = () => own(c.ids).filter(e => e.u);
+  const units = () => own(c.ids).filter(e => e.u && !e.gar).map(e => { e.prev = null; return e; });
   switch (c.c) {
     case 'move': case 'amove': {
       const us = units(); if (!us.length || !isFinite(c.x) || !isFinite(c.y)) return;
-      const f = formation(w, p, us, c.x, c.y);
-      us.forEach((e, i) => { reset(w, e); if (c.c === 'move') { e.st = 'move'; e.dx = f[i][0]; e.dy = f[i][1]; } else { e.st = 'amove'; e.am = f[i]; } });
+      const f = formation(w, p, us, c.x, c.y), m = matchSlots(us, f), gs = us.length > 1 ? Math.min(...us.map(e => UD[e.k].spd)) : 0;
+      us.forEach((e, i) => { if (e.gar) return; e.prev = null; reset(w, e); const q = f[m[i]]; if (c.c === 'move') { e.st = 'move'; e.dx = q[0]; e.dy = q[1]; } else { e.st = 'amove'; e.am = q; } e.gs = gs; });
       break;
     }
     case 'attack': {
@@ -530,6 +624,14 @@ function cmd(w, p, c) {
     }
     case 'rally': { const b = w.ents.get(c.b); if (!b || b.u || b.o !== p) return; b.rx = clamp(c.x | 0, 0, MW * TS - 1); b.ry = clamp(c.y | 0, 0, MH * TS - 1); break; }
     case 'stop': units().forEach(e => reset(w, e)); break;
+    case 'bell': if (!w.players[p].bell) ringBell(w, p); break;
+    case 'clear': if (w.players[p].bell) allClear(w, p); break;
+    case 'garrison': {
+      const b = w.ents.get(c.b); if (!b || b.u || b.o !== p || !b.done || !GAR[b.k]) return;
+      units().filter(e => e.k === 'vil').forEach(e => { reset(w, e); e.st = 'enter'; e.tgt = b.id; });
+      break;
+    }
+    case 'release': { const b = w.ents.get(c.b); if (b && !b.u && b.o === p && b.gar && b.gar.length) ejectAll(w, b, true); break; }
     case 'del': own(c.ids).forEach(e => { if (e.k !== 'tc') kill(w, e, -1); }); break;
   }
 }
@@ -659,9 +761,9 @@ function step(w) {
     if (pr.t <= 0) { w.proj.splice(i, 1); const t = w.ents.get(pr.tid); if (t) hurt(w, t, pr.dmg, w.ents.get(pr.src) || null, pr.o); }
   }
   for (let i = 0; i < us.length; i++) {
-    const a = us[i]; if (!w.ents.has(a.id)) continue; const ra = UD[a.k].r;
+    const a = us[i]; if (!w.ents.has(a.id) || a.gar) continue; const ra = UD[a.k].r;
     for (let j = i + 1; j < us.length; j++) {
-      const b = us[j]; if (a.anch && b.anch) continue;
+      const b = us[j]; if ((a.anch && b.anch) || b.gar) continue;
       const rr = ra + UD[b.k].r; let dx = b.x - a.x, dy = b.y - a.y;
       if (dx > rr || dx < -rr || dy > rr || dy < -rr) continue;
       let d2 = dx * dx + dy * dy; if (d2 >= rr * rr || !w.ents.has(b.id)) continue;
@@ -677,10 +779,10 @@ function step(w) {
 function snapshot(w) {
   const e = [];
   for (const x of w.ents.values()) {
-    if (x.u) e.push([x.id, UK.indexOf(x.k), x.o, Math.round(x.x), Math.round(x.y), Math.ceil(x.hp), x.act, Math.round(x.face * 100), (x.ct | 0) + (x.carry >= 1 ? 3 : 0)]);
-    else e.push([x.id, 10 + BK.indexOf(x.k), x.o, x.tx, x.ty, Math.ceil(x.hp), x.done ? 100 : Math.min(99, Math.floor(x.prog * 100)), x.q.map(k => UK.indexOf(k)), Math.round(x.qt * 10) / 10, x.rx | 0, x.ry | 0]);
+    if (x.u) e.push([x.id, UK.indexOf(x.k), x.o, Math.round(x.x), Math.round(x.y), Math.ceil(x.hp), x.act, Math.round(x.face * 100), (x.ct | 0) + (x.carry >= 1 ? 3 : 0), x.gar | 0]);
+    else e.push([x.id, 10 + BK.indexOf(x.k), x.o, x.tx, x.ty, Math.ceil(x.hp), x.done ? 100 : Math.min(99, Math.floor(x.prog * 100)), x.q.map(k => UK.indexOf(k)), Math.round(x.qt * 10) / 10, x.rx | 0, x.ry | 0, Math.ceil(x.food || 0), x.gar ? x.gar.length : 0]);
   }
-  return { k: w.tick, pl: w.players.map(p => [p.res[0] | 0, p.res[1] | 0, p.res[2] | 0, p.pop, p.cap, p.kills, p.lost, p.razed]), e, win: w.winner };
+  return { k: w.tick, pl: w.players.map(p => [p.res[0] | 0, p.res[1] | 0, p.res[2] | 0, p.pop, p.cap, p.kills, p.lost, p.razed, p.bell | 0]), e, win: w.winner };
 }
 function applySnapshot(m, s, alpha) {
   const seen = new Set(); m.occ.fill(0);
@@ -689,19 +791,19 @@ function applySnapshot(m, s, alpha) {
     if (a[1] < 10) {
       if (!e) { e = { id, k: UK[a[1]], o: a[2], u: 1, x: a[3], y: a[4], px: a[3], py: a[4] }; m.ents.set(id, e); }
       else { e.px += (e.x - e.px) * alpha; e.py += (e.y - e.py) * alpha; e.x = a[3]; e.y = a[4]; }
-      e.hp = a[5]; e.act = a[6]; e.face = a[7] / 100; e.carry = a[8] >= 3 ? 1 : 0; e.ct = a[8] % 3;
+      e.hp = a[5]; e.act = a[6]; e.face = a[7] / 100; e.carry = a[8] >= 3 ? 1 : 0; e.ct = a[8] % 3; e.gar = a[9] || 0;
     } else {
       const k = BK[a[1] - 10], d = BD[k];
       if (!e) { e = { id, k, o: a[2], u: 0, tx: a[3], ty: a[4], x: (a[3] + d.w / 2) * TS, y: (a[4] + d.h / 2) * TS }; e.px = e.x; e.py = e.y; m.ents.set(id, e); }
-      e.hp = a[5]; e.prog = a[6] / 100; e.done = a[6] >= 100; e.q = a[7].map(i => UK[i]); e.qt = a[8]; e.rx = a[9]; e.ry = a[10];
+      e.hp = a[5]; e.prog = a[6] / 100; e.done = a[6] >= 100; e.q = a[7].map(i => UK[i]); e.qt = a[8]; e.rx = a[9]; e.ry = a[10]; e.food = a[11] || 0; e.garN = a[12] || 0;
       for (let y = e.tx >= 0 ? e.ty : 0; y < e.ty + d.h; y++) for (let x = e.tx; x < e.tx + d.w; x++) m.occ[y * MW + x] = id;
     }
   }
   for (const id of Array.from(m.ents.keys())) if (!seen.has(id)) m.ents.delete(id);
-  s.pl.forEach((a, i) => { const P = m.players[i]; P.res = [a[0], a[1], a[2]]; P.pop = a[3]; P.cap = a[4]; P.kills = a[5]; P.lost = a[6]; P.razed = a[7]; });
+  s.pl.forEach((a, i) => { const P = m.players[i]; P.res = [a[0], a[1], a[2]]; P.pop = a[3]; P.cap = a[4]; P.kills = a[5]; P.lost = a[6]; P.razed = a[7]; P.bell = a[8] || 0; });
   m.tick = s.k; m.winner = s.win;
 }
 
-const Sim = { TS, MW, MH, TPS, DT, MAXPOP, GRASS, TREE, GOLD, BERRY, WATER, RES_OF, UD, BD, UK, BK, RNAME, create, mirror, genMap, step, cmd, canPlace, snapshot, applySnapshot, rng32 };
+const Sim = { TS, MW, MH, TPS, DT, MAXPOP, GRASS, TREE, GOLD, BERRY, WATER, RES_OF, UD, BD, UK, BK, RNAME, FARM_FOOD, RESEED, GAR, TC_ARROWS, create, mirror, genMap, step, cmd, canPlace, snapshot, applySnapshot, rng32 };
 if (typeof module !== 'undefined' && module.exports) module.exports = Sim; else root.Sim = Sim;
 })(typeof window !== 'undefined' ? window : globalThis);

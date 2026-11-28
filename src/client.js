@@ -8,9 +8,10 @@ const COL = [{ m: '#3f82e0', d: '#234f96', l: '#9cc3f7', n: 'Blue' }, { m: '#dc4
 const HUD_TOP = 38, HUD_BOT = 190;
 const BARH = { tc: 98, tower: 106, house: 50, barracks: 64, range: 46, stable: 54, store: 36, farm: 10 };
 const BUILDS = ['house', 'farm', 'store', 'barracks', 'range', 'stable', 'tower'], HOT = 'QWERASDFZXCV';
-const DESC = { house: 'Raises your population limit by 5.', farm: 'Endless food for one villager.', store: 'A drop-off point for food, wood and gold. Build it next to what you gather.', barracks: 'Trains Spearmen and Swordsmen.', range: 'Trains Archers.', stable: 'Trains Knights.', tower: 'Shoots arrows at enemies in range.',
+const DESC = { house: 'Raises your population limit by 5 and shelters 5 villagers when the town bell rings.', farm: 'Grows 300 food for one villager, then reseeds itself for 40 wood. Without the wood it lies fallow until you send a villager back.', store: 'A drop-off point for food, wood and gold. Build it next to what you gather.', barracks: 'Trains Spearmen and Swordsmen.', range: 'Trains Archers.', stable: 'Trains Knights.', tower: 'Shoots arrows at enemies in range.',
   vil: 'Gathers resources, builds and repairs.', spear: 'Cheap infantry. Strong against Knights.', sword: 'Armoured infantry. Strong against buildings and Spearmen.', archer: 'Ranged. Strong against infantry, weak against Knights.', cav: 'Fast heavy cavalry. Strong against Archers and Swordsmen.' };
-const ACT = ['Idle', 'Moving', 'Fighting', 'Gathering', 'Building', 'Working'];
+const ACT = ['Idle', 'Moving', 'Fighting', 'Gathering', 'Building', 'Working', 'Sheltering'];
+const garN = b => b.gar ? (Array.isArray(b.gar) ? b.gar.length : 0) : (b.garN || 0);
 
 let R = null, W = null, mode = 'demo', demo = true, me = 0, running = false, paused = false, over = false, reveal = true;
 let dpr = 1, acc = 0, alpha = 1, last = 0, snapAt = 0, needCenter = false, demoAim = null;
@@ -60,6 +61,8 @@ function sfx(name) {
     case 'horn': tone(196, .55, 'sawtooth', .05); tone(147, .6, 'sawtooth', .04, 0, .02); break;
     case 'win': [523, 659, 784, 1047].forEach((f, i) => tone(f, .3, 'triangle', .06, 0, i * .14)); break;
     case 'lose': [392, 330, 262, 196].forEach((f, i) => tone(f, .4, 'sawtooth', .04, 0, i * .2)); break;
+    case 'bell': for (let i = 0; i < 4; i++) { tone(988, 1.1, 'sine', .07, 0, i * .42); tone(1976, .6, 'sine', .025, 0, i * .42); tone(658, 1.3, 'triangle', .03, 0, i * .42 + .02); } break;
+    case 'clear': tone(784, .5, 'sine', .06); tone(1047, .7, 'sine', .05, 0, .22); break;
   }
 }
 
@@ -78,14 +81,14 @@ const ix = e => e.px + (e.x - e.px) * alpha, iz = e => e.py + (e.y - e.py) * alp
 function onScreen(x, y) { const p = R.toScreen(x, y, 0); return p.x > -40 && p.y > -60 && p.x < innerWidth + 40 && p.y < innerHeight + 40; }
 
 /* ---------- fog of war ---------- */
-function uVis(e) { return reveal || e.o === me || vis[Math.floor(e.y / TS) * MW + Math.floor(e.x / TS)] === 1; }
+function uVis(e) { if (e.u && e.gar) return false; return reveal || e.o === me || vis[Math.floor(e.y / TS) * MW + Math.floor(e.x / TS)] === 1; }
 function bVis(e) { if (reveal || e.o === me) return true; const d = BD[e.k]; for (let y = e.ty; y < e.ty + d.h; y++) for (let x = e.tx; x < e.tx + d.w; x++) if (vis[y * MW + x]) return true; return false; }
 function seen(x, y) { const tx = Math.floor(x / TS), ty = Math.floor(y / TS); return reveal || (tx >= 0 && ty >= 0 && tx < MW && ty < MH && vis[ty * MW + tx] === 1); }
 function updateFog() {
   if (reveal) { vis.fill(1); expl.fill(1); return; }
   vis.fill(0);
   for (const e of W.ents.values()) {
-    if (e.o !== me) continue;
+    if (e.o !== me || (e.u && e.gar)) continue;
     const r = e.u ? UD[e.k].los : (e.done ? BD[e.k].los : 2), cx = Math.floor(e.x / TS), cy = Math.floor(e.y / TS), r2 = (r + .5) * (r + .5);
     for (let y = Math.max(0, cy - r); y <= Math.min(MH - 1, cy + r); y++) for (let x = Math.max(0, cx - r); x <= Math.min(MW - 1, cx + r); x++) if ((x - cx) * (x - cx) + (y - cy) * (y - cy) <= r2) { vis[y * MW + x] = 1; expl[y * MW + x] = 1; }
   }
@@ -139,6 +142,8 @@ function onEvent(ev) {
     case 'done': if (ev.o === me && !demo) { sfx('done'); showMsg(BD[ev.k].n + ' finished', 'ok'); } break;
     case 'spawn': if (ev.o === me && !demo) sfx('spawn'); break;
     case 'msg': if (ev.o === me && !demo) { showMsg(ev.s, ''); sfx('err'); } break;
+    case 'bell': if (ev.o === me && !demo) { sfx('bell'); showMsg(ev.left ? 'Town bell! No room for ' + ev.left + ' villager' + (ev.left > 1 ? 's' : '') + ': build more houses' : 'Town bell! Villagers are taking shelter', ev.left ? 'bad' : 'ok'); hudSig = ''; cmdSig = ''; } break;
+    case 'clear': if (ev.o === me && !demo) { sfx('clear'); showMsg('All clear. Back to work', 'ok'); hudSig = ''; cmdSig = ''; } break;
     case 'alert': if (ev.o === me && !demo) { lastAlert = { x: ev.x, y: ev.y }; pings.push({ x: ev.x, y: ev.y, t: 0 }); if (!onScreen(ev.x, ev.y)) { showMsg('You are under attack. Press Space to look.', 'bad'); sfx('horn'); } } break;
   }
 }
@@ -202,13 +207,14 @@ function resTileAt(px, py) {
 function selEnts() { const out = []; for (const id of sel) { const e = W.ents.get(id); if (e) out.push(e); } return out; }
 function setSel(ids, quiet) { sel = ids.slice(0, 60); selSet = new Set(sel); placing = null; cmdMode = null; if (!quiet && sel.length) sfx('sel'); updateHud(true); }
 function mark(x, y, hex) { R.mark(x, y, hex); }
-function smart(px, py) {
+function smart(px, py, alt) {
   const es = selEnts().filter(e => e.o === me); if (!es.length) return;
   const g = R.toGround(px, py), wx = g.x, wy = g.z, us = es.filter(e => e.u);
   if (!us.length) { let any = false; for (const b of es) if (BD[b.k].train) { issue({ c: 'rally', b: b.id, x: wx | 0, y: wy | 0 }); any = true; } if (any) { mark(wx, wy, 0xffffff); sfx('ack'); } return; }
   const ids = us.map(e => e.id), vids = us.filter(e => e.k === 'vil').map(e => e.id), mids = us.filter(e => e.k !== 'vil').map(e => e.id);
   const t = pickAt(px, py); sfx('ack');
   if (t && t.o !== me) { issue({ c: 'attack', ids, t: t.id }); mark(t.x, t.y, 0xff5a4a); return; }
+  if (t && !t.u && vids.length && alt && t.o === me && t.done && Sim.GAR[t.k]) { issue({ c: 'garrison', ids: vids, b: t.id }); mark(t.x, t.y, 0xf2c94c); return; }
   if (t && !t.u && vids.length) {
     if (!t.done || t.hp < BD[t.k].hp) issue({ c: 'assist', ids: vids, b: t.id });
     else if (t.k === 'farm') issue({ c: 'gather', ids: vids, b: t.id });
@@ -225,7 +231,7 @@ function onScreenEnt(e) { const p = R.toScreen(e.x, e.y, 10); return p.x > 0 && 
 function clickSelect(shift) {
   const t = pickAt(mouse.x, mouse.y), now = performance.now();
   if (!t) { if (!shift) setSel([], true); return; }
-  if (t.o === me && now - lastClick.t < 350 && lastClick.k === t.k) { const ids = []; for (const e of W.ents.values()) if (e.o === me && e.k === t.k && onScreenEnt(e)) ids.push(e.id); setSel(ids); return; }
+  if (t.o === me && now - lastClick.t < 350 && lastClick.k === t.k) { const ids = []; for (const e of W.ents.values()) if (e.o === me && e.k === t.k && !(e.u && e.gar) && onScreenEnt(e)) ids.push(e.id); setSel(ids); return; }
   lastClick = { t: now, k: t.k };
   const cur = selEnts();
   if (shift && t.o === me && cur.length && cur[0].o === me && !!cur[0].u === !!t.u && (t.u || cur[0].k === t.k)) { setSel(selSet.has(t.id) ? sel.filter(i => i !== t.id) : sel.concat(t.id)); return; }
@@ -233,7 +239,7 @@ function clickSelect(shift) {
 }
 function boxSelect(shift) {
   const ax = Math.min(mouse.sx, mouse.x) - 4, bx = Math.max(mouse.sx, mouse.x) + 4, ay = Math.min(mouse.sy, mouse.y) - 4, by = Math.max(mouse.sy, mouse.y) + 4, ids = [];
-  for (const e of W.ents.values()) { if (!e.u || e.o !== me) continue; const p = R.toScreen(ix(e), iz(e), 11); if (p.x >= ax && p.x <= bx && p.y >= ay && p.y <= by) ids.push(e.id); }
+  for (const e of W.ents.values()) { if (!e.u || e.o !== me || e.gar) continue; const p = R.toScreen(ix(e), iz(e), 11); if (p.x >= ax && p.x <= bx && p.y >= ay && p.y <= by) ids.push(e.id); }
   const cur = selEnts();
   if (shift && cur.length && cur[0].o === me && cur[0].u) setSel(Array.from(new Set(sel.concat(ids)))); else if (ids.length || !shift) setSel(ids, !ids.length);
 }
@@ -258,6 +264,8 @@ function slots() {
     S[11] = { t: 'stop', k: '', name: 'Stop', desc: 'Drop the current order.', ic: 'ic-stop' };
   } else {
     const b = es[0]; if (b.done) (BD[b.k].train || []).forEach((u, i) => S[i] = { t: 'train', k: u, name: 'Train ' + UD[u].n, cost: UD[u].cost, desc: DESC[u], ic: 'ic-' + u + '-' + me });
+    if (b.done && b.k === 'tc') S[4] = W.players[me].bell ? { t: 'clear', k: '', name: 'All clear', desc: 'Send the sheltering villagers back to the work they left. (B)', ic: 'ic-clear' } : { t: 'bell', k: '', name: 'Ring the town bell', desc: 'Every villager runs to the Town Center or a house. Each villager inside the Town Center adds an arrow, up to ' + Sim.TC_ARROWS + '. (B)', ic: 'ic-bell' };
+    if (b.done && Sim.GAR[b.k] && garN(b)) S[b.k === 'tc' ? 5 : 0] = { t: 'release', k: '', name: 'Let villagers out', desc: 'The villagers inside go back to what they were doing.', ic: 'ic-release' };
     if (b.k !== 'tc') S[11] = { t: 'del', k: '', name: 'Demolish', desc: 'Destroy this building.', ic: 'ic-del' };
   }
   return S;
@@ -269,8 +277,11 @@ function runSlot(s) {
   else if (s.t === 'amove') { cmdMode = 'amove'; placing = null; sfx('sel'); }
   else if (s.t === 'stop') { issue({ c: 'stop', ids: sel }); sfx('ack'); }
   else if (s.t === 'del') { issue({ c: 'del', ids: sel }); setSel([], true); }
+  else if (s.t === 'bell' || s.t === 'clear') { toggleBell(); }
+  else if (s.t === 'release') { const b = selEnts()[0]; if (b) { issue({ c: 'release', b: b.id }); sfx('ack'); } }
   cmdSig = ''; updateHud(true);
 }
+function toggleBell() { if (!W || demo || over) return; issue({ c: W.players[me].bell ? 'clear' : 'bell' }); hudSig = ''; cmdSig = ''; }
 function idleVils() { const out = []; for (const e of W.ents.values()) if (e.u && e.o === me && e.k === 'vil' && e.act === 0) out.push(e); return out; }
 function nextIdle() { const l = idleVils(); if (!l.length) { showMsg('No idle villagers', ''); return; } const e = l[idleIdx++ % l.length]; setSel([e.id]); centerOn(e.x, e.y); }
 
@@ -332,10 +343,12 @@ function infoHTML() {
     const e = es[0], d = e.u ? UD[e.k] : BD[e.k], own = e.o === me; let h = '<div class="port ic-' + e.k + '-' + e.o + '"></div><div class="meta"><h3>' + d.n + '<small style="color:' + COL[e.o].l + '">' + (own ? 'Yours' : 'Enemy') + '</small></h3>' + barHTML(e.hp / d.hp) + '<div class="stat"><b>' + Math.max(0, Math.ceil(e.hp)) + '</b> / ' + d.hp + ' health</div>';
     if (e.u) { h += '<div class="stat">Attack <b>' + d.atk + '</b> · Armour <b>' + d.ma + '/' + d.pa + '</b>' + (d.rng ? ' · Range <b>' + (d.rng / TS).toFixed(1) + '</b>' : '') + '</div>'; if (own) h += '<div class="stat">' + ACT[e.act || 0] + (e.carry ? ' · carrying ' + Sim.RNAME[e.ct] : '') + '</div>'; }
     else if (!e.done) h += barHTML(e.prog || 0, 'prog') + '<div class="stat">Under construction, <b>' + Math.round((e.prog || 0) * 100) + '%</b></div>';
+    else if (e.k === 'farm') h += (e.food > 0 ? barHTML(e.food / Sim.FARM_FOOD, 'prog') + '<div class="stat"><b>' + Math.ceil(e.food) + '</b> / ' + Sim.FARM_FOOD + ' food left</div>' : '<div class="stat"><b>Fallow.</b> Send a villager to reseed it for 40 wood.</div>');
     else if (own && e.q && e.q.length) h += barHTML(e.qt / UD[e.q[0]].time, 'prog') + '<div class="queue">' + e.q.map((k, i) => '<button class="qi ic-' + k + '-' + e.o + '" data-cancel="' + i + '" title="Cancel ' + UD[k].n + '"></button>').join('') + '</div>';
     else if (own && d.train) h += '<div class="stat">Right-click the map to set where new units gather.</div>';
     else if (d.atk) h += '<div class="stat">Attack <b>' + d.atk + '</b> · Range <b>' + (d.rng / TS).toFixed(1) + '</b></div>';
     else if (own) h += '<div class="stat">' + esc(DESC[e.k] || '') + '</div>';
+    if (!e.u && e.done && Sim.GAR[e.k] && own) h += '<div class="stat">Sheltering <b>' + garN(e) + '</b> / ' + Sim.GAR[e.k] + ' villagers' + (e.k === 'tc' && garN(e) ? ' · ' + Math.min(Sim.TC_ARROWS, 1 + garN(e)) + ' arrows' : '') + '</div>';
     return h + '</div>';
   }
   let h = '<div class="multi">'; for (const e of es.slice(0, 30)) { const d = e.u ? UD[e.k] : BD[e.k]; h += '<button class="mi ic-' + e.k + '-' + e.o + '" data-pick="' + e.id + '" title="' + d.n + '"><i><u style="width:' + Math.round(Math.max(0, e.hp / d.hp) * 100) + '%"></u></i></button>'; }
@@ -344,7 +357,8 @@ function infoHTML() {
 function updateHud(force) {
   if (!W || demo) return;
   const now = performance.now(); if (!force && now - hudT < 200) return; hudT = now;
-  if (sel.some(id => !W.ents.has(id))) { sel = sel.filter(id => W.ents.has(id)); selSet = new Set(sel); }
+  const gone = id => { const e = W.ents.get(id); return !e || (e.u && e.gar); };
+  if (sel.some(gone)) { sel = sel.filter(id => !gone(id)); selSet = new Set(sel); }
   const P = W.players[me];
   for (let i = 0; i < 3; i++) $('r' + i).textContent = P.res[i] | 0;
   $('rp').textContent = P.pop + '/' + Math.min(P.cap, Sim.MAXPOP); $('rwp').classList.toggle('low', P.pop >= Math.min(P.cap, Sim.MAXPOP));
@@ -353,6 +367,7 @@ function updateHud(force) {
   const ih = infoHTML(); if (ih !== hudSig) { hudSig = ih; $('info').innerHTML = ih; }
   const S = slots(); let sig = (placing ? placing.k : '') + (cmdMode || '') + '|';
   for (let i = 0; i < 12; i++) { const s = S[i]; sig += s ? s.t + s.k + (s.cost && !afford(s.cost) ? '0' : '1') + ',' : ','; }
+  $('bBell').hidden = !W.players[me].bell;
   if (sig !== cmdSig) {
     cmdSig = sig; let h = '';
     for (let i = 0; i < 12; i++) { const s = S[i]; if (!s) { h += '<button class="cb empty" tabindex="-1"></button>'; continue; } const on = (s.t === 'build' && placing && placing.k === s.k) || (s.t === 'amove' && cmdMode === 'amove'); h += '<button class="cb ' + s.ic + (s.cost && !afford(s.cost) ? ' na' : '') + (on ? ' on' : '') + '" data-i="' + i + '" aria-label="' + esc(s.name) + '"><kbd>' + HOT[i] + '</kbd></button>'; }
@@ -369,6 +384,9 @@ function makeIcons() {
   const add = (name, fn) => { const c = document.createElement('canvas'); c.width = c.height = 96; const x = c.getContext('2d'); fn(x); css += '.' + name + '{background-image:url(' + c.toDataURL() + ')}'; };
   add('ic-amove', x => { x.lineCap = 'round'; x.strokeStyle = '#e4e8ee'; x.lineWidth = 7; line(x, 26, 26, 70, 70); line(x, 70, 26, 26, 70); x.strokeStyle = '#d6ab4f'; x.lineWidth = 6; line(x, 20, 62, 34, 76); line(x, 76, 62, 62, 76); });
   add('ic-stop', x => { x.fillStyle = '#e2574c'; x.beginPath(); x.roundRect ? x.roundRect(28, 28, 40, 40, 6) : x.rect(28, 28, 40, 40); x.fill(); });
+  add('ic-bell', x => { const g = x.createLinearGradient(30, 20, 66, 70); g.addColorStop(0, '#f6d27a'); g.addColorStop(1, '#a8741e'); x.fillStyle = g; x.beginPath(); x.moveTo(48, 18); x.bezierCurveTo(30, 18, 30, 40, 28, 58); x.lineTo(22, 66); x.lineTo(74, 66); x.lineTo(68, 58); x.bezierCurveTo(66, 40, 66, 18, 48, 18); x.fill(); x.fillStyle = '#6b4a14'; x.beginPath(); x.arc(48, 70, 6, 0, 7); x.fill(); x.strokeStyle = '#fbe6a6'; x.lineWidth = 3; x.beginPath(); x.moveTo(40, 26); x.quadraticCurveTo(35, 38, 35, 52); x.stroke(); });
+  add('ic-clear', x => { x.fillStyle = '#74c365'; x.beginPath(); x.arc(48, 48, 26, 0, 7); x.fill(); x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = '#10200c'; x.lineWidth = 8; x.beginPath(); x.moveTo(35, 49); x.lineTo(45, 59); x.lineTo(63, 38); x.stroke(); });
+  add('ic-release', x => { x.fillStyle = '#5b3d25'; x.fillRect(22, 22, 30, 52); x.fillStyle = '#231912'; x.fillRect(26, 26, 22, 48); x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = '#efe4c8'; x.lineWidth = 6; x.beginPath(); x.moveTo(44, 48); x.lineTo(76, 48); x.moveTo(65, 37); x.lineTo(76, 48); x.lineTo(65, 59); x.stroke(); });
   add('ic-del', x => { x.lineCap = 'round'; x.strokeStyle = '#e2574c'; x.lineWidth = 9; line(x, 30, 30, 66, 66); line(x, 66, 30, 30, 66); });
   const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
 }
@@ -405,7 +423,7 @@ window.addEventListener('mousemove', e => {
   if (mmDrag) mmMove(e);
 });
 window.addEventListener('mouseup', e => {
-  if (rdown && e.button === rdown.btn) { const r = rdown; rdown = null; cv.style.cursor = placing || cmdMode ? 'crosshair' : 'default'; if (!r.moved && running && !demo && !over) smart(r.x, r.y); return; }
+  if (rdown && e.button === rdown.btn) { const r = rdown; rdown = null; cv.style.cursor = placing || cmdMode ? 'crosshair' : 'default'; if (!r.moved && running && !demo && !over) smart(r.x, r.y, e.altKey); return; }
   if (e.button === 1) panning = null; mmDrag = false; if (e.button !== 0) return;
   if (!mouse.down) return; mouse.down = false; if (mouse.drag) boxSelect(e.shiftKey); else clickSelect(e.shiftKey); mouse.drag = false;
 });
@@ -432,6 +450,7 @@ window.addEventListener('keydown', e => {
   if (e.key === '.' || e.key === ',') { nextIdle(); return; }
   if (e.key === 'h' || e.key === 'H') { const t = myTC(); if (t) { setSel([t.id]); centerOn(t.x, t.y); } return; }
   if (e.key === 'p' || e.key === 'P') { togglePause(); return; }
+  if (e.key === 'b' || e.key === 'B') { toggleBell(); return; }
   if (e.code === 'Space') { const es = selEnts(); if (es.length) centerOn(es[0].x, es[0].y); else if (lastAlert) centerOn(lastAlert.x, lastAlert.y); return; }
   const i = HOT.indexOf(e.key.toUpperCase()); if (i >= 0) runSlot(slots()[i]);
 });
@@ -456,6 +475,7 @@ $('info').addEventListener('mousedown', e => {
 });
 function togglePause() { if (mode !== 'sp' || over) return; paused = !paused; $('pause').hidden = !paused; $('bPause').textContent = paused ? 'Resume' : 'Pause'; }
 $('bIdle').addEventListener('click', nextIdle);
+$('bBell').addEventListener('click', toggleBell);
 $('bPause').addEventListener('click', togglePause);
 $('bSound').addEventListener('click', () => { soundOn = !soundOn; $('bSound').textContent = 'Sound: ' + (soundOn ? 'on' : 'off'); if (soundOn) initAudio(); });
 $('bFull').addEventListener('click', () => { try { if (document.fullscreenElement) document.exitFullscreen(); else { const p = document.documentElement.requestFullscreen(); if (p && p.catch) p.catch(() => showMsg('Full screen is not available here', '')); } } catch (e) { showMsg('Full screen is not available here', ''); } });

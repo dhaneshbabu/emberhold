@@ -378,7 +378,7 @@ function create(canvas, opts) {
   function drawUnits(st, dt) {
     const stride = { cav: .19 }, al = st.alpha == null ? 1 : st.alpha;
     for (const e of st.W.ents.values()) {
-      if (!e.u) continue;
+      if (!e.u || e.gar) continue;
       if (!st.reveal && e.o !== st.me && !st.vis[Math.floor(e.y / TS) * MW + Math.floor(e.x / TS)]) continue;
       const x = e.px + (e.x - e.px) * al, z = e.py + (e.y - e.py) * al, s = ustate(e, x, z);
       const d = Math.hypot(x - s.lx, z - s.lz); s.lx = x; s.lz = z; s.t += dt; s.seen = clock;
@@ -414,7 +414,7 @@ function create(canvas, opts) {
   function overlayUpdate(st, dt) {
     let n = 0, nf = 0;
     if (st.sel) for (const id of st.sel) {
-      const e = st.W.ents.get(id); if (!e) continue;
+      const e = st.W.ents.get(id); if (!e || (e.u && e.gar)) continue;
       const c = e.o === st.me ? SELC.own : SELC.foe;
       if (e.u) {
         if (!st.reveal && e.o !== st.me && !st.vis[Math.floor(e.y / TS) * MW + Math.floor(e.x / TS)]) continue;
