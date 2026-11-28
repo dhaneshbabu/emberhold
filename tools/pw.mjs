@@ -21,8 +21,8 @@ export function serve(dir, port) {
     s.listen(port || 0, '127.0.0.1', () => res(s));
   });
 }
-export async function launch() {
-  return chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
+export async function launch(extra = []) {
+  return chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', ...extra] });
 }
 export async function preparePage(browser, opts = {}) {
   const ctx = await browser.newContext({ viewport: { width: opts.w || 1440, height: opts.h || 900 }, deviceScaleFactor: opts.dpr || 1 });

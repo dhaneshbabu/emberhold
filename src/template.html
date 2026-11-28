@@ -110,6 +110,21 @@ table.stats th,table.stats td{padding:4px 18px 4px 0;text-align:left}
 table.stats th{color:var(--muted);font-weight:500;font-size:13px}
 #pause{position:absolute;top:44%;left:50%;transform:translate(-50%,-50%);z-index:8;font-family:var(--display);font-size:44px;letter-spacing:.06em;text-shadow:0 2px 0 #000,0 0 18px #000;pointer-events:none}
 #pause[hidden]{display:none}
+#netWait{position:absolute;top:40%;left:50%;transform:translate(-50%,-50%);z-index:9;width:min(460px,92vw);background:rgba(12,9,6,.94);border:1px solid var(--gold-dk);border-radius:4px;padding:16px 18px;text-align:center;box-shadow:0 8px 30px rgba(0,0,0,.6)}
+#netWait p{margin:0;font-size:17px;line-height:1.45}
+#netWait .plain{margin-top:12px}
+#netWait[hidden]{display:none}
+#codeBox{margin:14px 0 4px;display:flex;align-items:baseline;gap:14px}
+#codeBox span{color:var(--muted);font-weight:700;letter-spacing:.12em;text-transform:uppercase;font-size:12px}
+#codeBox b{font-family:var(--display);font-weight:400;font-size:54px;letter-spacing:.18em;color:var(--gold);-webkit-user-select:text;user-select:text}
+#codeBox[hidden]{display:none}
+.joinf{margin-top:14px}
+.joinf label{display:block;color:var(--muted);margin-bottom:6px}
+.jrow{display:flex;gap:8px}
+#joinCode{width:150px;font:400 28px var(--display);letter-spacing:.2em;text-transform:uppercase;padding:4px 10px;background:#140f0a;color:var(--vellum);border:1px solid #6b5a3a;border-radius:3px;-webkit-user-select:text;user-select:text}
+#joinCode:focus{outline:2px solid var(--gold);outline-offset:1px}
+.tb.jgo{height:auto;padding:0 18px;font-weight:700}
+.note a{color:var(--gold)}
 #boot{position:absolute;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 45%,#1d1710,#0b0a08 70%);text-align:center;padding:24px}
 #boot[hidden]{display:none}
 #boot h1{margin:4px 0 8px;font-family:var(--display);font-weight:400;font-size:56px;letter-spacing:.03em}
@@ -140,6 +155,7 @@ table.stats th{color:var(--muted);font-weight:500;font-size:13px}
 </div>
 <div id="msgs"></div>
 <div id="pause" hidden>Paused</div>
+<div id="netWait" hidden><p id="netWaitT"></p><button class="plain" id="bNetEnd" hidden>End the game</button></div>
 
 <div id="bot" class="hud">
   <div class="dock">
@@ -162,13 +178,21 @@ table.stats th{color:var(--muted);font-weight:500;font-size:13px}
         <button class="big" data-diff="hard">Hard<small>Attacks from about 7 minutes with larger waves</small></button>
       </div>
       <h2>Play against a friend</h2>
-      <div class="choices"><button class="big" id="bLan">Two players on this network<small>One of you runs the game server on a Mac or PC</small></button></div>
+      <div class="choices"><button class="big" id="bOnline">Online with a room code<small>Host and share a 4-letter code, or join a friend's game</small></button><button class="big" id="bLan">Two players on this network<small>One of you runs the game server on a Mac or PC</small></button></div>
       <button class="plain" id="bHow">How to play</button>
     </div>
     <div id="mLan" hidden>
       <h2>Two players on this network</h2>
       <p class="note" id="lanText"></p>
       <button class="plain" id="bLanBack">Back</button>
+    </div>
+    <div id="mOnline" hidden>
+      <h2>Online with a room code</h2>
+      <div class="choices"><button class="big" id="bHost">Host a game<small>You get a code to send to your friend</small></button></div>
+      <div id="codeBox" hidden><span>Room code</span><b id="codeV"></b></div>
+      <form id="joinF" class="joinf"><label for="joinCode">Or join a friend's game</label><div class="jrow"><input id="joinCode" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD" aria-label="Room code"><button class="tb jgo" type="submit">Join</button></div></form>
+      <p class="note" id="onText"></p>
+      <button class="plain" id="bOnBack">Back</button>
     </div>
     <div id="mHow" hidden>
       <h2>How to play</h2>
@@ -183,6 +207,7 @@ table.stats th{color:var(--muted);font-weight:500;font-size:13px}
         <li>Units ordered to move together march at the pace of the slowest. Farms hold 300 food, then reseed for 40 wood.</li>
         <li>Spearmen beat Knights, Knights beat Archers and Swordsmen, Archers beat infantry, Swordsmen wreck buildings.</li>
         <li>You win when the enemy Town Center falls.</li>
+        <li><b>Online:</b> one player hosts and reads out the 4-letter code, the other joins with it. If either connection drops, the game pauses for up to 90 seconds while it reconnects.</li>
       </ul>
       <button class="plain" id="bHowBack">Back</button>
     </div>

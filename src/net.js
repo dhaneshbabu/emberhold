@@ -1,0 +1,147 @@
+/* Emberhold networking: one small interface over two transports, PeerJS room codes and the LAN relay server.
+   PeerJS's free public server only introduces the two browsers; game traffic then flows directly between them,
+   or through PeerJS's free relay when a network blocks direct connections. */
+const NET = (() => {
+'use strict';
+const PREFIX = 'emberhold-v1-', ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ', PEER_SRC = 'vendor/peerjs-1.5.5.min.js';
+const randomCode = () => Array.from({ length: 4 }, () => ALPHA[(Math.random() * ALPHA.length) | 0]).join('');
+const cleanCode = s => (s || '').toUpperCase().split('').filter(c => ALPHA.indexOf(c) >= 0).join('').slice(0, 4);
+let loading = null;
+function loadPeer() {
+  if (window.Peer) return Promise.resolve();
+  if (loading) return loading;
+  return loading = new Promise((res, rej) => {
+    const s = document.createElement('script'), t = setTimeout(() => { loading = null; rej(new Error('timeout')); }, 9000);
+    s.src = PEER_SRC; s.onload = () => { clearTimeout(t); window.Peer ? res() : (loading = null, rej(new Error('missing'))); }; s.onerror = () => { clearTimeout(t); loading = null; rej(new Error('blocked')); };
+    document.head.appendChild(s);
+  });
+}
+function peerOptions() {
+  const q = new URLSearchParams(location.search), o = { debug: q.has('peerdebug') ? 2 : 0 };
+  if (q.get('peerhost')) Object.assign(o, { host: q.get('peerhost'), port: Number(q.get('peerport') || 9000), path: q.get('peerpath') || '/', secure: q.get('peersecure') === '1', key: 'peerjs' });
+  return o;
+}
+/* 'lan' (same Wi-Fi), 'direct', 'relay' or 'unknown', from the connection's selected ICE candidate pair. */
+async function linkKind(conn) {
+  const pc = conn && conn.peerConnection; if (!pc || !pc.getStats) return 'unknown';
+  try {
+    const stats = await pc.getStats(), byId = new Map(); let pair = null;
+    stats.forEach(r => byId.set(r.id, r));
+    stats.forEach(r => { if (r.type === 'transport' && r.selectedCandidatePairId) pair = byId.get(r.selectedCandidatePairId); });
+    if (!pair) stats.forEach(r => { if (r.type === 'candidate-pair' && r.state === 'succeeded' && (r.nominated || r.selected)) pair = pair || r; });
+    if (!pair) return 'unknown';
+    const types = [byId.get(pair.localCandidateId), byId.get(pair.remoteCandidateId)].map(c => c && c.candidateType);
+    if (types.includes('relay')) return 'relay';
+    if (types.every(t => t === 'host' || t === 'prflx')) return 'lan';
+    return 'direct';
+  } catch (e) { return 'unknown'; }
+}
+const LINK_TEXT = { lan: 'Direct over Wi-Fi', direct: 'Direct connection', relay: 'Relayed (may lag)', unknown: 'Connected' };
+const ERR_TEXT = { 'peer-unavailable': 'No game found with that code. Check the letters on your friend\'s screen.', network: 'Could not reach the matchmaking server. Check your internet connection.', 'server-error': 'The matchmaking server is not responding. Try again in a minute.', 'socket-error': 'Lost contact with the matchmaking server.', 'socket-closed': 'Lost contact with the matchmaking server.', 'browser-incompatible': 'This browser cannot make peer-to-peer connections.', timeout: 'Your friend\'s game did not answer. Check the code and try again.', blocked: 'Online play needs the web version of Emberhold.', missing: 'Online play needs the web version of Emberhold.' };
+
+/* Messages travel as JSON text over a 'raw' channel: PeerJS's own JSON mode refuses anything over 16 KB, which a big battle could reach.
+   Both sides send a heartbeat every second. quiet() is how long the other side has been silent; after DEAD ms the link is closed and treated as dropped. */
+const HB = 1000, DEAD = 12000, STALE = 5000;
+const put = (c, m) => { try { c.send(JSON.stringify(m)); c.tx = performance.now(); } catch (e) { } };
+const dec = d => { if (typeof d !== 'string') return d && typeof d === 'object' ? d : null; try { return JSON.parse(d); } catch (e) { return null; } };
+function keeper(get) {
+  let last = performance.now();
+  return setInterval(() => {
+    const now = performance.now(), c = get();
+    if (c && now - last > 2500) c.rx = now;   // this tab was frozen (sleep, a long load): give the other side a fresh grace period
+    last = now;
+    if (!c || !c.open) return;
+    if (now - (c.tx || 0) >= HB) put(c, { t: 'hb' });
+    if (now - c.rx > DEAD) try { c.close(); } catch (e) { }   // emits 'close', which reports the drop
+  }, 500);
+}
+function wireConn(c, isCur, h, onOpen) {
+  c.rx = performance.now();
+  c.on('open', () => { c.rx = performance.now(); onOpen(); });
+  c.on('data', d => { c.rx = performance.now(); const m = dec(d); if (m && m.t !== 'hb' && isCur()) h.data(m); });
+  c.on('error', () => { });
+}
+function reconnector(get, isClosed) {
+  let wait = 1500, t = 0;
+  return {
+    ok() { wait = 1500; },
+    lost() { clearTimeout(t); t = setTimeout(() => { const p = get(); if (!isClosed() && p && p.disconnected && !p.destroyed) try { p.reconnect(); } catch (e) { } }, wait); wait = Math.min(10000, wait * 2); },
+    stop() { clearTimeout(t); },
+  };
+}
+
+/* Hosting: register PREFIX + code and wait. h: { code(c), connect(), data(msg), drop(), error(type) } */
+function host(h) {
+  let peer = null, conn = null, closed = false, code = null, registered = false;
+  const S = { kind: 'p2p', role: 'host', get code() { return code; }, ready: () => !!(conn && conn.open), send: m => { if (conn && conn.open) put(conn, m); }, quiet: () => conn && conn.open ? performance.now() - conn.rx : 0, link: () => linkKind(conn), close, debugConn: () => conn };
+  const ka = keeper(() => conn), rc = reconnector(() => peer, () => closed);
+  function attach(c) {
+    const old = conn; conn = c;
+    if (old) try { old.close(); } catch (e) { }   // a stale seat being replaced: its close event no longer counts
+    wireConn(c, () => c === conn, h, () => { if (c === conn) h.connect(); });
+    c.on('close', () => { if (c === conn && !closed) { conn = null; h.drop(); } });
+  }
+  function open() {
+    code = randomCode(); registered = false;
+    const p = peer = new window.Peer(PREFIX + code, peerOptions());
+    p.on('open', () => { if (p !== peer || closed) return; rc.ok(); if (!registered) { registered = true; h.code(code); } });
+    p.on('connection', c => {
+      // Someone else is already playing: a live seat (heard from recently) is kept and the newcomer told the room is full.
+      if (conn && conn.open && performance.now() - conn.rx < STALE) { c.on('open', () => { put(c, { t: 'full' }); setTimeout(() => { try { c.close(); } catch (e) { } }, 500); }); return; }
+      attach(c);
+    });
+    p.on('disconnected', () => { if (p === peer && !closed && !p.destroyed) rc.lost(); });
+    p.on('error', e => {
+      if (p !== peer || closed) return;
+      if (e.type === 'unavailable-id') { if (!registered) { p.destroy(); open(); } return; }   // after registering, keep the same code and let the reconnect retry
+      if (registered && (e.type === 'network' || e.type === 'server-error' || e.type === 'socket-error' || e.type === 'socket-closed')) return;
+      h.error(e.type);
+    });
+  }
+  function close() { closed = true; clearInterval(ka); rc.stop(); try { if (conn) conn.close(); } catch (e) { } try { if (peer) peer.destroy(); } catch (e) { } }
+  loadPeer().then(() => { if (!closed) open(); }, e => h.error(e.message));
+  return S;
+}
+/* Joining: connect to a host's code; rejoin() tries again after a drop. h as for host() */
+function join(codeIn, h) {
+  const code = cleanCode(codeIn); let peer = null, conn = null, closed = false, timer = 0, dialAt = 0;
+  const S = { kind: 'p2p', role: 'guest', code, ready: () => !!(conn && conn.open), send: m => { if (conn && conn.open) put(conn, m); }, quiet: () => conn && conn.open ? performance.now() - conn.rx : 0, link: () => linkKind(conn), close, rejoin, debugConn: () => conn };
+  const ka = keeper(() => conn), rc = reconnector(() => peer, () => closed);
+  function dial() {
+    if (closed || !peer || peer.destroyed) return;
+    if (peer.disconnected) { rc.lost(); return; }   // 'open' fires again after reconnecting, and dials then
+    const c = peer.connect(PREFIX + code, { reliable: true, serialization: 'raw' }); conn = c; dialAt = performance.now();
+    clearTimeout(timer); timer = setTimeout(() => { if (c === conn && !c.open && !closed) h.error('timeout'); }, 12000);
+    wireConn(c, () => c === conn, h, () => { if (c !== conn) { try { c.close(); } catch (e) { } return; } clearTimeout(timer); S.wasConnected = true; h.connect(); });
+    c.on('close', () => { if (c === conn && !closed) { conn = null; h.drop(); } });
+  }
+  function rejoin() {
+    if (closed || (conn && conn.open)) return;
+    if (conn && performance.now() - dialAt < 10000) return;   // the last attempt may still get through
+    if (conn) { const c = conn; conn = null; try { c.close(); } catch (e) { } }
+    dial();
+  }
+  function close() { closed = true; clearTimeout(timer); clearInterval(ka); rc.stop(); try { if (conn) conn.close(); } catch (e) { } try { if (peer) peer.destroy(); } catch (e) { } }
+  loadPeer().then(() => {
+    if (closed) return;
+    const p = peer = new window.Peer(peerOptions());
+    p.on('open', () => { rc.ok(); if (!closed && (!conn || (!conn.open && performance.now() - dialAt > 10000))) dial(); });
+    p.on('disconnected', () => { if (!closed && !p.destroyed) rc.lost(); });
+    p.on('error', e => { if (closed) return; if (S.wasConnected && (e.type === 'peer-unavailable' || e.type === 'network' || e.type === 'server-error' || e.type === 'socket-error' || e.type === 'socket-closed')) return; h.error(e.type); });
+  }, e => h.error(e.message));
+  return S;
+}
+/* LAN relay server: the first browser to connect hosts, the second joins. h: { role(r, urls), peer(on), full(), data(msg), drop() } */
+function lan(h) {
+  let ws = null, closed = false, role = null;
+  try { ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host); } catch (e) { setTimeout(() => h.drop(), 0); return { kind: 'lan', ready: () => false, send() { }, close() { }, link: async () => 'lan' }; }
+  const S = { kind: 'lan', get role() { return role; }, ready: () => ws && ws.readyState === 1, send: m => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); }, link: async () => 'lan', close: () => { closed = true; try { ws.onclose = null; ws.close(); } catch (e) { } } };
+  ws.onmessage = m => {
+    let d; try { d = JSON.parse(m.data); } catch (e) { return; }
+    if (d.t === 'role') { role = d.role; h.role(d.role, d.urls); } else if (d.t === 'peer') h.peer(!!d.on); else if (d.t === 'full') h.full(); else h.data(d);
+  };
+  ws.onclose = () => { if (!closed) h.drop(); };
+  return S;
+}
+return { host, join, lan, cleanCode, LINK_TEXT, ERR_TEXT, loadPeer };
+})();

@@ -19,7 +19,9 @@ let sel = [], selSet = new Set(), groups = {}, placing = null, cmdMode = null, p
 const mouse = { x: 0, y: 0, wx: 0, wy: 0, in: false, down: false, sx: 0, sy: 0, drag: false };
 const keys = {};
 const vis = new Uint8Array(N), expl = new Uint8Array(N);
-let ghosts = new Map(), pings = [], lastAlert = null, ws = null, role = null, netEv = [], netTc = [], idleIdx = 0, soundOn = true, rallyNow = [];
+const PAGES_URL = 'https://dhaneshbabu.github.io/emberhold/';
+let net = null, lost = null, retryT = 0, snapQ = [], offs = [], lastPlay = 0, linkText = '', leaving = false;
+let ghosts = new Map(), pings = [], lastAlert = null, role = null, netEv = [], netTc = [], idleIdx = 0, soundOn = true, rallyNow = [];
 const mmSmall = document.createElement('canvas'); mmSmall.width = MW; mmSmall.height = MH; const mmSCtx = mmSmall.getContext('2d'), mmImg = mmSCtx.createImageData(MW, MH);
 const mm = $('mm'), mmCtx = mm.getContext('2d');
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -100,6 +102,7 @@ function updateFog() {
 function newGame(o) {
   mode = o.mode; demo = mode === 'demo'; me = mode === 'guest' ? 1 : 0; reveal = demo; paused = false; over = false;
   sel = []; selSet = new Set(); groups = {}; placing = null; cmdMode = null; pings = []; ghosts = new Map(); netEv = []; netTc = []; lastAlert = null; needCenter = false; demoAim = null;
+  snapQ = []; offs = []; lastPlay = 0; lost = null; netWait('');
   vis.fill(reveal ? 1 : 0); expl.fill(reveal ? 1 : 0);
   if (mode === 'guest') { W = Sim.mirror(o.seed); needCenter = true; }
   else {
@@ -112,25 +115,28 @@ function newGame(o) {
   R.view.zoom = demo ? 1.2 : (innerWidth > 1700 ? 1.7 : 1.55);
   if (demo) centerOn(WPX / 2, WPX / 2); else if (mode !== 'guest') { const t = myTC(); if (t) centerOn(t.x, t.y); }
   $('menu').hidden = !demo; $('end').hidden = true; $('pause').hidden = true;
-  $('bPause').hidden = mode !== 'sp'; $('side').textContent = mode === 'sp' || demo ? '' : 'You are ' + COL[me].n; $('side').style.color = COL[me].l;
+  $('bPause').hidden = mode !== 'sp'; sideLabel(); $('side').style.color = COL[me].l;
   updateFog(); hudSig = ''; cmdSig = ''; updateHud(true);
 }
 function startDemo() { newGame({ mode: 'demo', seed: (Math.random() * 1e9) | 0 }); }
-function toMenu() { if (ws) { try { ws.onclose = null; ws.close(); } catch (e) { } ws = null; } showMenu('mMain'); startDemo(); }
-function showMenu(id) { for (const k of ['mMain', 'mLan', 'mHow']) $(k).hidden = k !== id; }
-function endGame(winner) {
-  if (over) return; over = true;
+function sideLabel() { $('side').textContent = mode === 'sp' || demo ? '' : 'You are ' + COL[me].n + (linkText ? ' · ' + linkText : ''); }
+function closeNet() { if (net) { const n = net; net = null; try { n.close(); } catch (e) { } } linkText = ''; }
+function toMenu() { if (net && running && !demo && !over) { try { net.send({ t: 'bye' }); } catch (e) { } const n = net; net = null; setTimeout(() => { try { n.close(); } catch (e) { } }, 300); } else closeNet(); netWait(''); showMenu('mMain'); startDemo(); }
+function showMenu(id) { for (const k of ['mMain', 'mLan', 'mOnline', 'mHow']) $(k).hidden = k !== id; }
+function netWait(text, canEnd) { $('netWait').hidden = !text; if ($('netWaitT').textContent !== (text || '')) $('netWaitT').textContent = text || ''; $('bNetEnd').hidden = !canEnd; }
+function endGame(winner, title, sub) {
+  if (over) return; over = true; lost = null; netWait('');
   if (demo) { setTimeout(() => { if (demo) startDemo(); }, 4000); return; }
   reveal = true; updateFog(); placing = null; cmdMode = null;
   const won = winner === me, P = W.players, t = W.tick / Sim.TPS;
-  $('endT').textContent = won ? 'Victory' : 'Defeat';
-  $('endS').textContent = won ? 'The enemy Town Center has fallen.' : 'Your Town Center has fallen.';
+  $('endT').textContent = title || (won ? 'Victory' : 'Defeat');
+  $('endS').textContent = sub || (won ? 'The enemy Town Center has fallen.' : 'Your Town Center has fallen.');
   $('endK').textContent = 'Skirmish over after ' + Math.floor(t / 60) + ' min ' + Math.floor(t % 60) + ' s';
   const row = (n, a, b) => '<tr><th>' + n + '</th><td>' + a + '</td><td>' + b + '</td></tr>';
   $('endStats').innerHTML = '<tr><th></th><th style="color:' + COL[me].l + '">You</th><th style="color:' + COL[1 - me].l + '">Opponent</th></tr>' + row('Units killed', P[me].kills, P[1 - me].kills) + row('Units lost', P[me].lost, P[1 - me].lost) + row('Buildings destroyed', P[me].razed, P[1 - me].razed);
   $('end').hidden = false; sfx(won ? 'win' : 'lose');
 }
-function issue(c) { if (demo || over) return; if (mode === 'guest') { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'cmd', c })); } else Sim.cmd(W, me, c); }
+function issue(c) { if (demo || over) return; if (mode === 'guest') { if (net && net.ready()) net.send({ t: 'cmd', c }); } else Sim.cmd(W, me, c); }
 function onEvent(ev) {
   R.event(ev);
   const here = ev.x !== undefined && !demo && onScreen(ev.x, ev.y) && seen(ev.x, ev.y);
@@ -152,12 +158,20 @@ function stepSim() {
   if (W.events.length) { for (const ev of W.events) onEvent(ev); if (mode === 'host') netEv.push(...W.events); W.events.length = 0; }
   if (W.tchg.length) { for (const c of W.tchg) R.tile(c[0], c[1]); if (mode === 'host') netTc.push(...W.tchg); W.tchg.length = 0; }
   if (W.tick % 5 === 0) updateFog();
-  if (mode === 'host' && W.tick % 2 === 0 && ws && ws.readyState === 1) { const s = Sim.snapshot(W); s.t = 'snap'; s.ev = netEv; s.tc = netTc; ws.send(JSON.stringify(s)); netEv = []; netTc = []; }
+  if (mode === 'host' && W.tick % 2 === 0) { if (net && net.ready()) { const s = Sim.snapshot(W); s.t = 'snap'; s.ev = netEv; s.tc = netTc; net.send(s); } netEv = []; netTc = []; }
   if (W.winner >= 0) endGame(W.winner);
 }
+/* The guest plays snapshots back on the host's own clock, about 110 ms behind, so uneven arrival doesn't make units stutter. */
 function onSnap(s) {
   if (mode !== 'guest' || !W) return;
-  const now = performance.now(), a = Math.min(1, (now - snapAt) / 100); snapAt = now;
+  const now = performance.now(), hostT = s.k * 50; offs.push(now - hostT); if (offs.length > 50) offs.shift();
+  let off = Infinity; for (const v of offs) if (v < off) off = v;
+  s.playAt = hostT + off + 110; snapQ.push(s);
+  if (snapQ.length > 12) while (snapQ.length > 3) applySnap(snapQ.shift(), now);
+}
+function playSnaps(now) { while (snapQ.length && snapQ[0].playAt <= now) applySnap(snapQ.shift(), now); }
+function applySnap(s, now) {
+  const a = Math.min(1, Math.max(0, (now - lastPlay) / 100)); lastPlay = Math.max(s.playAt || now, lastPlay); snapAt = lastPlay;
   for (const c of s.tc || []) { W.tiles[c[0]] = c[1]; R.tile(c[0], c[1]); }
   Sim.applySnapshot(W, s, a);
   for (const ev of s.ev || []) onEvent(ev);
@@ -486,38 +500,116 @@ $('bView').addEventListener('click', () => { $('end').hidden = true; });
 document.querySelectorAll('[data-diff]').forEach(b => b.addEventListener('click', () => { initAudio(); newGame({ mode: 'sp', seed: (Math.random() * 1e9) | 0, diff: b.dataset.diff }); sfx('done'); }));
 $('bHow').addEventListener('click', () => showMenu('mHow'));
 $('bHowBack').addEventListener('click', () => showMenu('mMain'));
-$('bLanBack').addEventListener('click', () => { if (ws) { try { ws.onclose = null; ws.close(); } catch (e) { } ws = null; } showMenu('mMain'); });
+$('bLanBack').addEventListener('click', () => { closeNet(); showMenu('mMain'); });
 
-/* ---------- local-network play ---------- */
+/* ---------- playing with a friend ---------- */
 function lanText(html) { $('lanText').innerHTML = html; }
+function onText(html) { $('onText').innerHTML = html; }
+function codeBox(c) { $('codeBox').hidden = !c; $('codeV').textContent = c || ''; }
+function setLink() { if (!net) return; setTimeout(async () => { if (!net) return; linkText = NET.LINK_TEXT[await net.link()] || ''; sideLabel(); }, 1800); }
+const tilesStr = () => { let t = ''; for (let i = 0; i < N; i++) t += W.tiles[i]; return t; };
+function startHost() { const seed = (Math.random() * 1e9) | 0; net.send({ t: 'start', seed }); newGame({ mode: 'host', seed }); setLink(); }
+function resumeHost() { net.send({ t: 'resume', seed: W.seed, tiles: tilesStr() }); lost = null; netWait(''); showMsg('Your friend is back', 'ok'); sfx('done'); setLink(); }
+function hostMsg(d) {
+  switch (d.t) {
+    case 'hello': if (running && !demo && mode === 'host' && !over) resumeHost(); else startHost(); break;
+    case 'cmd': if (mode === 'host' && W && !over) Sim.cmd(W, 1, d.c); break;
+    case 'bye': if (running && !demo && !over) { closeNet(); endGame(me, 'Victory', 'Your friend left the game.'); } break;
+  }
+}
+function guestMsg(d) {
+  switch (d.t) {
+    case 'start': newGame({ mode: 'guest', seed: d.seed }); setLink(); break;
+    case 'resume': // also reaches a guest who reloaded the page and typed the same code again
+      if (mode !== 'guest' || !W || over || W.seed !== d.seed) newGame({ mode: 'guest', seed: d.seed });
+      for (let i = 0; i < N; i++) { const v = +d.tiles[i]; if (W.tiles[i] !== v) { W.tiles[i] = v; R.tile(i, v); } }
+      snapQ = []; offs = []; lost = null; netWait(''); showMsg('Reconnected', 'ok'); setLink(); break;
+    case 'snap': onSnap(d); break;
+    case 'full': if (!lost) { onText('That room already has two players.'); closeNet(); } break;   // while rejoining, keep trying: the host frees a silent seat after a few seconds
+    case 'bye': if (running && !demo && !over) { closeNet(); endGame(me, 'Victory', 'The host left the game.'); } break;
+  }
+}
+const offline = () => onText('Online play needs the web version: <a href="' + PAGES_URL + '" target="_blank" rel="noopener">' + PAGES_URL.replace('https://', '') + '</a>. This preview inside Claude cannot open connections to other computers.');
+$('bOnline').addEventListener('click', () => { initAudio(); showMenu('mOnline'); codeBox(null); onText(''); NET.loadPeer().catch(offline); });
+$('bOnBack').addEventListener('click', () => { closeNet(); codeBox(null); showMenu('mMain'); });
+$('bHost').addEventListener('click', () => {
+  closeNet(); codeBox(null); onText('Opening a room…');
+  net = NET.host({
+    code: c => { codeBox(c); onText('Send this code to your friend. They open <b>' + PAGES_URL.replace('https://', '') + '</b>, choose <b>Online with a room code</b> and type it in. The match starts as soon as they join.'); },
+    connect: () => { },
+    data: hostMsg,
+    drop: () => { if (running && !demo && mode === 'host' && !over) { if (!lost) { lost = { why: 'drop', at: performance.now() }; sfx('err'); } else lost.why = 'drop'; } else onText('Your friend disconnected. The room is still open.'); },
+    error: t => { if (t === 'blocked' || t === 'missing') offline(); else onText(NET.ERR_TEXT[t] || 'Connection problem (' + esc(t) + ').'); },
+  });
+});
+$('joinF').addEventListener('submit', e => {
+  e.preventDefault(); initAudio();
+  const c = NET.cleanCode($('joinCode').value); $('joinCode').value = c;
+  if (c.length !== 4) { onText('Room codes have 4 letters.'); return; }
+  closeNet(); codeBox(null); onText('Connecting to room <b>' + c + '</b>…');
+  net = NET.join(c, {
+    connect: () => { if (running && mode === 'guest' && !over) net.send({ t: 'hello', rejoin: 1 }); else { net.send({ t: 'hello' }); onText('Connected. Starting the match…'); } },
+    data: guestMsg,
+    drop: () => { if (running && mode === 'guest' && !over) { if (!lost) lost = { why: 'drop', at: performance.now() }; else lost.why = 'drop'; retryT = performance.now(); } else onText('The host closed the room.'); },
+    error: t => { if (lost) return; if (t === 'blocked' || t === 'missing') offline(); else onText(NET.ERR_TEXT[t] || 'Connection problem (' + esc(t) + ').'); },
+  });
+});
+$('joinCode').addEventListener('input', e => { const v = NET.cleanCode(e.target.value); if (v !== e.target.value) e.target.value = v; });
+$('bNetEnd').addEventListener('click', () => { if (running && !over) { closeNet(); endGame(me, 'Victory', 'You ended the game while your friend was away.'); } });
 $('bLan').addEventListener('click', () => {
   initAudio(); showMenu('mLan');
   if (!window.LAN) { lanText('This page cannot open a connection between two computers by itself. One of you needs to run the small game server:<br><br>1. Save the file <code>emberhold-server.js</code> on a computer that has Node.js.<br>2. In Terminal, run <code>node emberhold-server.js</code><br>3. It prints an address such as <code>http://192.168.1.20:8080</code>. Both players open that address in a browser on the same Wi-Fi and choose this option again.'); return; }
-  lanText('Connecting to the game server…');
-  try { ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host); } catch (e) { lanText('Could not reach the game server.'); return; }
-  role = null;
-  ws.onmessage = m => {
-    let d; try { d = JSON.parse(m.data); } catch (e) { return; }
-    switch (d.t) {
-      case 'role': role = d.role; lanText(role === 'host' ? 'Waiting for the second player. On the other computer, open <code>' + esc((d.urls && d.urls[0]) || location.origin) + '</code> and choose <b>Two players on this network</b>.' : 'Connected. Starting the match…'); break;
-      case 'peer': if (d.on && role === 'host') { const seed = (Math.random() * 1e9) | 0; ws.send(JSON.stringify({ t: 'start', seed })); newGame({ mode: 'host', seed }); } else if (!d.on && running && !demo && !over) { showMsg('The other player left the game', 'bad'); endGame(me); } break;
-      case 'full': lanText('Two players are already connected to this server.'); break;
-      case 'start': if (role === 'guest') newGame({ mode: 'guest', seed: d.seed }); break;
-      case 'snap': onSnap(d); break;
-      case 'cmd': if (mode === 'host' && W) Sim.cmd(W, 1, d.c); break;
-    }
-  };
-  ws.onclose = () => { if (running && !demo && !over && mode !== 'sp') { showMsg('Connection to the other player was lost', 'bad'); endGame(me); } else if (demo) lanText('Could not reach the game server. Check that it is still running.'); };
+  lanText('Connecting to the game server…'); closeNet(); role = null;
+  net = NET.lan({
+    role: (r, urls) => { role = r; lanText(r === 'host' ? 'Waiting for the second player. On the other computer, open <code>' + esc((urls && urls[0]) || location.origin) + '</code> and choose <b>Two players on this network</b>.' : 'Connected. Starting the match…'); },
+    peer: on => { if (on && role === 'host') { const seed = (Math.random() * 1e9) | 0; net.send({ t: 'start', seed }); newGame({ mode: 'host', seed }); } else if (!on && running && !demo && !over) { showMsg('The other player left the game', 'bad'); endGame(me); } },
+    full: () => lanText('Two players are already connected to this server.'),
+    data: d => { if (d.t === 'start' && role === 'guest') newGame({ mode: 'guest', seed: d.seed }); else if (d.t === 'snap') onSnap(d); else if (d.t === 'cmd' && mode === 'host' && W) Sim.cmd(W, 1, d.c); else if (d.t === 'bye' && running && !demo && !over) endGame(me, 'Victory', 'Your friend left the game.'); },
+    drop: () => { if (running && !demo && !over && mode !== 'sp') { showMsg('Connection to the other player was lost', 'bad'); endGame(me); } else if (demo) lanText('Could not reach the game server. Check that it is still running.'); },
+  });
 });
+/* Online links: the host pauses and the guest waits while the other side is silent; a real drop is rejoined; after 90 s it's over. */
+function netCheck(now) {
+  if (!running || demo || over || !net || net.kind !== 'p2p' || (mode !== 'host' && mode !== 'guest')) return;
+  if (!lost && net.ready() && net.quiet() > 4000) { lost = { why: 'quiet', at: now }; if (mode === 'host') sfx('err'); }
+  if (lost && lost.why === 'quiet') { if (!net.ready()) lost.why = 'drop'; else if (net.quiet() < 1500) { lost = null; netWait(''); return; } }
+  if (!lost) return;
+  const left = Math.max(0, Math.ceil(90 - (now - lost.at) / 1000));
+  if (mode === 'host') {
+    netWait(lost.why === 'quiet' ? 'Your friend\'s connection stalled. Waiting for it to recover… ' + left + ' s' : 'Your friend\'s connection dropped. Waiting for them to rejoin with code ' + net.code + '… ' + left + ' s', true);
+    if (left <= 0) { closeNet(); endGame(me, 'Victory', 'Your friend did not come back.'); }
+  } else {
+    netWait('Connection to the host was lost. Reconnecting… ' + left + ' s', false);
+    if (lost.why === 'drop' && now - retryT > 3000 && net.rejoin) { retryT = now; net.rejoin(); }
+    if (left <= 0) { closeNet(); endGame(-1, 'Disconnected', 'The connection to the host could not be restored.'); }
+  }
+}
+/* A host closing the tab takes the game with it, so tell the guest at once instead of leaving them waiting. */
+addEventListener('pagehide', () => { if (net && net.kind === 'p2p' && running && !demo && !over && mode === 'host') net.send({ t: 'bye' }); });
+/* Hosts keep the game running while their tab is in the background, so the guest doesn't freeze. */
+let hidT = 0;
+try {
+  const tw = new Worker(URL.createObjectURL(new Blob(['setInterval(function(){postMessage(0)},50)'], { type: 'text/javascript' })));
+  tw.onmessage = () => {
+    if (document.hidden) netCheck(performance.now());
+    if (!document.hidden || !running || mode !== 'host' || paused || over || lost || simHold) { hidT = 0; return; }
+    const now = performance.now(); if (!hidT) { hidT = now; return; }
+    acc += now - hidT; hidT = now; let n = 0; while (acc >= 50 && n < 10) { stepSim(); acc -= 50; n++; } if (n === 10) acc = 0;
+  };
+} catch (e) { }
 
 /* ---------- main loop ---------- */
 function frame(now) {
   const dtm = Math.min(100, now - last || 16); last = now; const dt = dtm / 1000;
   if (running && W) {
     if (mode !== 'guest') {
-      if (!paused && !over && !simHold) { acc += dtm; let n = 0; while (acc >= 50 && n < 4) { stepSim(); acc -= 50; n++; if (over) break; } if (n === 4) acc = 0; }
-      alpha = paused || over ? 1 : Math.min(1, acc / 50);
-    } else alpha = Math.min(1, (now - snapAt) / 100);
+      if (!paused && !over && !simHold && !lost) { acc += dtm; let n = 0; while (acc >= 50 && n < 4) { stepSim(); acc -= 50; n++; if (over) break; } if (n === 4) acc = 0; }
+      alpha = paused || over || lost ? 1 : Math.min(1, acc / 50);
+      netCheck(now);
+    } else {
+      playSnaps(now); alpha = Math.min(1, Math.max(0, (now - snapAt) / 100));
+      netCheck(now);
+    }
     if (demo) {
       let fx = 0, fz = 0, n = 0; for (const e of W.ents.values()) if (e.u && e.act === 2) { fx += e.x; fz += e.y; n++; }
       const a = now / 40000, tg = n > 3 ? { x: fx / n, z: fz / n } : { x: WPX / 2 + Math.cos(a) * WPX * .26, z: WPX / 2 + Math.sin(a) * WPX * .26 };
@@ -548,6 +640,6 @@ function boot() {
   $('boot').hidden = true; window.__booted = 1;
   requestAnimationFrame(frame);
 }
-window.__game = { get W() { return W; }, get R() { return R; }, newGame, issue, centerOn, hold: v => { simHold = !!v; }, reveal: v => { reveal = !!v; updateFog(); }, advance: n => { for (let i = 0; i < n && !over; i++) stepSim(); }, state: () => ({ mode, me, over, sel, zoom: R.view.zoom, view: { x: R.view.x, z: R.view.z }, placing, paused }) };
+window.__game = { get W() { return W; }, get R() { return R; }, get net() { return net; }, get mode() { return mode; }, newGame, issue, centerOn, hold: v => { simHold = !!v; }, reveal: v => { reveal = !!v; updateFog(); }, advance: n => { for (let i = 0; i < n && !over; i++) stepSim(); }, state: () => ({ mode, me, over, sel, zoom: R.view.zoom, view: { x: R.view.x, z: R.view.z }, placing, paused }) };
 setTimeout(boot, 30);
 })();
