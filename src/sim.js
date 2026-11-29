@@ -17,6 +17,7 @@ const UD = {
   sword:  { n: 'Swordsman', hp: 75,  atk: 8,  rng: 0,        rof: 1.5, spd: 54, cost: [55, 0, 25], time: 12, los: 5, cls: 'inf', ma: 1, pa: 1, r: 7, bonus: { bld: 2 } },
   archer: { n: 'Archer',    hp: 35,  atk: 5,  rng: 4.5 * TS, rof: 1.7, spd: 58, cost: [0, 30, 40], time: 13, los: 7, cls: 'arc', ma: 0, pa: 0, r: 7, bonus: { inf: 1.4 } },
   cav:    { n: 'Knight',    hp: 120, atk: 10, rng: 0,        rof: 1.6, spd: 90, cost: [70, 0, 65], time: 17, los: 6, cls: 'cav', ma: 2, pa: 2, r: 9 },
+  monk:   { n: 'Monk',      hp: 30,  atk: 0,  rng: 5.5 * TS, rof: 1,   spd: 44, cost: [0, 0, 100], time: 24, los: 9, cls: 'monk', ma: 0, pa: 0, r: 7 },
 };
 const BD = {
   tc:       { n: 'Town Center',   w: 3, h: 3, hp: 2400, cost: [0, 0, 0],   time: 60, pop: 10, drop: 1, train: ['vil'], atk: 9, rng: 6 * TS, rof: 1.6, los: 8 },
@@ -27,75 +28,168 @@ const BD = {
   range:    { n: 'Archery Range', w: 3, h: 3, hp: 800,  cost: [0, 150, 0], time: 22, train: ['archer'], los: 5 },
   stable:   { n: 'Stable',        w: 3, h: 3, hp: 800,  cost: [0, 150, 0], time: 22, train: ['cav'], los: 5 },
   tower:    { n: 'Watch Tower',   w: 1, h: 1, hp: 600,  cost: [0, 60, 70], time: 25, atk: 6, rng: 6.5 * TS, rof: 1.5, los: 8 },
+  smith:    { n: 'Blacksmith',    w: 3, h: 3, hp: 900,  cost: [0, 150, 0], time: 25, los: 5 },
+  monastery:{ n: 'Monastery',     w: 3, h: 3, hp: 1100, cost: [0, 175, 0], time: 30, train: ['monk'], age: 1, los: 6 },
   wall:     { n: 'Wall',          w: 1, h: 1, hp: 450,  cost: [0, 6, 0],   time: 4,  los: 2 },
   gate:     { n: 'Gate',          w: 1, h: 1, hp: 500,  cost: [0, 30, 0],  time: 8,  gate: 1, los: 3 },
 };
 for (const k in BD) { BD[k].cls = 'bld'; BD[k].ma = 0; BD[k].pa = 4; }
 const UK = Object.keys(UD), BK = Object.keys(BD);
+/* Research. Bit i of a player's tech mask is set once TECH[k].i is learned. Second Blacksmith tiers and the unit upgrades need the Castle Age. */
+const TECH = {
+  castle:  { i: 0,  n: 'Castle Age',            at: 'tc',       cost: [500, 0, 200], time: 60 },
+  forge:   { i: 1,  n: 'Forging',               at: 'smith',    cost: [150, 0, 0],   time: 30, slot: 0, eff: '+1 attack for infantry and cavalry' },
+  iron:    { i: 2,  n: 'Iron Casting',          at: 'smith',    cost: [220, 0, 120], time: 40, slot: 0, age: 1, req: 'forge', eff: 'Another +1 attack for infantry and cavalry' },
+  fletch:  { i: 3,  n: 'Fletching',             at: 'smith',    cost: [100, 0, 50],  time: 30, slot: 1, eff: '+1 attack and range for archers, towers and the Town Center' },
+  bodkin:  { i: 4,  n: 'Bodkin Arrow',          at: 'smith',    cost: [200, 0, 100], time: 40, slot: 1, age: 1, req: 'fletch', eff: 'Another +1 attack and range for archers, towers and the Town Center' },
+  scale:   { i: 5,  n: 'Scale Mail',            at: 'smith',    cost: [100, 0, 0],   time: 30, slot: 2, eff: '+1 melee and arrow armour for infantry' },
+  chain:   { i: 6,  n: 'Chain Mail',            at: 'smith',    cost: [200, 0, 100], time: 40, slot: 2, age: 1, req: 'scale', eff: 'Another +1 melee and arrow armour for infantry' },
+  padded:  { i: 7,  n: 'Padded Archer Armour',  at: 'smith',    cost: [100, 0, 0],   time: 30, slot: 3, eff: '+1 melee and arrow armour for archers' },
+  leather: { i: 8,  n: 'Leather Archer Armour', at: 'smith',    cost: [150, 0, 100], time: 40, slot: 3, age: 1, req: 'padded', eff: 'Another +1 melee and arrow armour for archers' },
+  sbard:   { i: 9,  n: 'Scale Barding',         at: 'smith',    cost: [150, 0, 0],   time: 30, slot: 4, eff: '+1 melee and arrow armour for Knights' },
+  cbard:   { i: 10, n: 'Chain Barding',         at: 'smith',    cost: [250, 0, 150], time: 40, slot: 4, age: 1, req: 'sbard', eff: 'Another +1 melee and arrow armour for Knights' },
+  pike:    { i: 11, n: 'Pikeman',               at: 'barracks', cost: [160, 0, 90],  time: 35, age: 1, up: 'spear', eff: 'Spearmen become Pikemen: 70 health, 5 attack' },
+  longsw:  { i: 12, n: 'Long Swordsman',        at: 'barracks', cost: [200, 0, 65],  time: 35, age: 1, up: 'sword', eff: 'Swordsmen become Long Swordsmen: 90 health, 10 attack' },
+  xbow:    { i: 13, n: 'Crossbowman',           at: 'range',    cost: [125, 0, 75],  time: 35, age: 1, up: 'archer', eff: 'Archers become Crossbowmen: 42 health, 6 attack, half a tile more range' },
+};
+const TK = Object.keys(TECH), CASTLE_REQ = ['barracks', 'range', 'stable', 'smith'], AGES = ['Feudal Age', 'Castle Age'];
+const has = (bits, t) => ((bits >> TECH[t].i) & 1) === 1;
+/* Unit and building stats for one player's research. Unit-line upgrades rename the unit. */
+function calcStats(bits) {
+  const u = {}, b = {};
+  for (const k of UK) { u[k] = Object.assign({}, UD[k]); if (UD[k].bonus) u[k].bonus = Object.assign({}, UD[k].bonus); }
+  if (has(bits, 'pike')) Object.assign(u.spear, { n: 'Pikeman', hp: 70, atk: 5 });
+  if (has(bits, 'longsw')) Object.assign(u.sword, { n: 'Long Swordsman', hp: 90, atk: 10 });
+  if (has(bits, 'xbow')) Object.assign(u.archer, { n: 'Crossbowman', hp: 42, atk: 6, rng: UD.archer.rng + .5 * TS });
+  const n = (a, c) => (has(bits, a) ? 1 : 0) + (has(bits, c) ? 1 : 0);
+  const melee = n('forge', 'iron'), arrow = n('fletch', 'bodkin'), inf = n('scale', 'chain'), arc = n('padded', 'leather'), cav = n('sbard', 'cbard');
+  for (const k of ['spear', 'sword', 'cav']) u[k].atk += melee;
+  u.archer.atk += arrow; u.archer.rng += arrow * TS; u.archer.los += arrow;
+  for (const k of ['spear', 'sword']) { u[k].ma += inf; u[k].pa += inf; }
+  u.archer.ma += arc; u.archer.pa += arc; u.cav.ma += cav; u.cav.pa += cav;
+  for (const k of BK) b[k] = BD[k];
+  for (const k of ['tc', 'tower']) b[k] = Object.assign({}, BD[k], { atk: BD[k].atk + arrow, rng: BD[k].rng + arrow * TS, los: BD[k].los + arrow });
+  return { u, b };
+}
+const FAITH_T = 40, HEAL = 3;            // seconds for a monk's faith to recover; health a monk restores per second
+/* Computer players. v villagers (+vAge in the Castle Age), t0 first attack, w0/wg wave size, iv think interval in ticks, cap army size,
+   q training queue, gm gather speed, age when to advance (s), smithV villagers before a Blacksmith, monks, raid interval (s), res research depth,
+   smart: picks counters, pulls back from lost fights and rings its town bell. Easy stays simple on purpose. */
 const DIFF = {
-  easy:   { v: 10, t0: 780, w0: 3, wg: 2, iv: 40, cap: 14, q: 1, gm: 0.85 },
-  normal: { v: 17, t0: 560, w0: 5, wg: 3, iv: 20, cap: 26, q: 1, gm: 1 },
-  hard:   { v: 24, t0: 400, w0: 7, wg: 4, iv: 10, cap: 40, q: 2, gm: 1.15 },
+  easy:   { v: 10, vAge: 2, t0: 780, w0: 3, wg: 2, iv: 40, cap: 14, q: 1, gm: 0.85, age: 1080, smithV: 0,  monks: 0, raid: 0,   res: 0, resGap: 0,  smart: 0 },
+  normal: { v: 17, vAge: 3, t0: 560, w0: 5, wg: 3, iv: 20, cap: 26, q: 1, gm: 1,    age: 720,  smithV: 15, monks: 2, raid: 110, res: 2, resGap: 60, smart: 1 },
+  hard:   { v: 24, vAge: 4, t0: 400, w0: 7, wg: 4, iv: 10, cap: 40, q: 2, gm: 1.15, age: 570,  smithV: 13, monks: 3, raid: 75,  res: 3, resGap: 35, smart: 1 },
 };
 
 function rng32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 
 /* ---------- map ---------- */
-function genMap(seed) {
-  for (let i = 0; i < 40; i++) { const t = tryGen(seed + i * 7919); if (t) return t; }
-  return new Uint8Array(N);
+const MAPS = ['grass', 'forest', 'lakes', 'river'], MAPN = { grass: 'Grassland', forest: 'Black Forest', lakes: 'Lakes', river: 'River', random: 'Random' };
+function mapStyle(seed, style) { return MAPS.indexOf(style) >= 0 ? style : MAPS[(rng32(seed ^ 0x51ed27)() * MAPS.length) | 0]; }
+/* Every map is drawn with the towns in the top-left and bottom-right corners and is point-symmetric, so both sides get the same land.
+   Then it may be mirrored left to right and the towns swapped, which puts each player in any of the four corners. */
+function genMap(seed, style) {
+  style = mapStyle(seed, style);
+  let t = null; for (let i = 0; i < 60 && !t; i++) t = tryGen(seed + i * 7919, style);
+  if (!t) t = new Uint8Array(N);
+  const c = (rng32(seed ^ 0x2545f491)() * 4) | 0, flip = c >= 2;
+  if (flip) { const f = new Uint8Array(N); for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) f[y * MW + x] = t[y * MW + MW - 1 - x]; t = f; }
+  const A = flip ? [MW - 11, 8] : [8, 8], B = flip ? [8, MH - 11] : [MW - 11, MH - 11];
+  return { tiles: t, bases: c & 1 ? [B, A] : [A, B], style };
 }
-function tryGen(seed) {
-  const r = rng32(seed), t = new Uint8Array(N), BX = 9.5, BY = 9.5;
+function tryGen(seed, style) {
+  const r = rng32(seed), t = new Uint8Array(N), BX = 9.5, BY = 9.5, CX = MW / 2 - .5, CY = MH / 2 - .5;
+  let guard = false;   // when set, nothing but water may replace water
   const dB = (x, y) => Math.min(Math.hypot(x + .5 - BX, y + .5 - BY), Math.hypot(MW - x - .5 - BX, MH - y - .5 - BY));
-  const set = (x, y, v, minD) => { x = Math.round(x); y = Math.round(y); if (x < 0 || y < 0 || x >= MW || y >= MH || dB(x, y) < minD) return; t[y * MW + x] = v; t[(MH - 1 - y) * MW + (MW - 1 - x)] = v; };
+  const set = (x, y, v, minD) => { x = Math.round(x); y = Math.round(y); if (x < 0 || y < 0 || x >= MW || y >= MH || dB(x, y) < minD) return; const i = y * MW + x; if (guard && v !== WATER && t[i] === WATER) return; t[i] = v; t[(MH - 1 - y) * MW + (MW - 1 - x)] = v; };
   const blob = (cx, cy, n, v, minD, R) => { for (let i = 0; i < n; i++) { const a = r() * 6.283, d = Math.sqrt(r()) * R * (0.35 + 0.65 * r()); set(cx + Math.cos(a) * d, cy + Math.sin(a) * d, v, minD); } };
+  const disc = (cx, cy, R, v, minD) => { for (let y = Math.floor(cy - R); y <= cy + R; y++) for (let x = Math.floor(cx - R); x <= cx + R; x++) if ((x + .5 - cx) ** 2 + (y + .5 - cy) ** 2 <= R * R) set(x, y, v, minD || 0); };
   const at = (a, d) => [BX - .5 + Math.cos(a) * d, BY - .5 + Math.sin(a) * d];
-  for (let i = 0; i < 2; i++) blob(10 + r() * 44, 10 + r() * 44, 45, WATER, 14, 3.2);
-  for (let i = 0; i < 12; i++) { const n = 40 + r() * 70; blob(2 + r() * 60, 2 + r() * 60, n, TREE, 8.5, Math.sqrt(n) * 0.62); }
-  const a0 = r() * 6.283;
-  let p = at(a0, 10.5); blob(p[0], p[1], 70, TREE, 6.5, 3.6);
-  p = at(0.785 + 1.2 + r() * .4, 15); blob(p[0], p[1], 50, TREE, 8.5, 3.2);
-  p = at(a0 + 2.1, 6.5); blob(p[0], p[1], 16, BERRY, 4.6, 1.3);
-  p = at(a0 + 4.2, 7); blob(p[0], p[1], 14, GOLD, 4.8, 1.25);
-  p = at(0.785 + (r() - .5), 15.5); blob(p[0], p[1], 14, GOLD, 9, 1.3);
-  blob(24 + r() * 6, 34 + r() * 6, 16, GOLD, 14, 1.4);
-  blob(18 + r() * 26, 18 + r() * 26, 14, BERRY, 13, 1.3);
-  // resources near the base must exist
+  const lake = (cx, cy, R, minD) => { disc(cx, cy, R, WATER, minD); for (let i = 0, n = 2 + (r() * 3 | 0); i < n; i++) { const a = r() * 6.283, d = R * (.45 + r() * .4); disc(cx + Math.cos(a) * d, cy + Math.sin(a) * d, R * (.45 + r() * .35), WATER, minD); } };
+  const woods = (n, minD) => { for (let i = 0; i < n; i++) { const k = 40 + r() * 70; blob(2 + r() * 60, 2 + r() * 60, k, TREE, minD, Math.sqrt(k) * 0.62); } };
+  // the town's own wood line, berries and gold, then gold and berries further out
+  const home = (a0, extra) => {
+    let p = at(a0, 10.5); blob(p[0], p[1], 70, TREE, 6.5, 3.6);
+    p = at(0.785 + 1.2 + r() * .4, 15); blob(p[0], p[1], 50, TREE, 8.5, 3.2);
+    p = at(a0 + 2.1, 6.5); blob(p[0], p[1], 16, BERRY, 4.6, 1.3);
+    p = at(a0 + 4.2, 7); blob(p[0], p[1], 14, GOLD, 4.8, 1.25);
+    p = at(0.785 + (r() - .5), 15.5); blob(p[0], p[1], 14, GOLD, 9, 1.3);
+    if (extra !== false) { blob(24 + r() * 6, 34 + r() * 6, 16, GOLD, 14, 1.4); blob(18 + r() * 26, 18 + r() * 26, 14, BERRY, 13, 1.3); }
+  };
+  if (style === 'forest') {
+    // Black Forest: woods everywhere but the towns, some glades, and roads that wind from each town to the middle
+    for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) set(x, y, TREE, 8.4);
+    for (let i = 0; i < 34; i++) disc(2 + r() * 60, 2 + r() * 60, 1.2 + r() * 2.2, GRASS);
+    const ac = Math.atan2(CY - BY, CX - BX), roads = 2 + (r() < .55 ? 1 : 0), stops = [];
+    for (let k = 0; k < roads; k++) {
+      const off = (k - (roads - 1) / 2) * 1.05; let h = ac + off, x = BX + Math.cos(h) * 6, y = BY + Math.sin(h) * 6;
+      for (let st = 0; st < 90; st++) {
+        disc(x, y, 1.45 + r() * .5, GRASS); if (st === 12 + k * 5) stops.push([x, y, h]);
+        let dh = Math.atan2(CY - y, CX - x) - h; dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+        h += dh * .13 + (r() - .5) * .5; x += Math.cos(h); y += Math.sin(h);
+        if (Math.hypot(x - CX, y - CY) < 1.5 || x < 1 || y < 1 || x > MW - 2 || y > MH - 2) break;
+      }
+    }
+    const a0 = r() * 6.283;
+    for (const [aa, d, v, n, R, m] of [[a0 + 2.1, 6.5, BERRY, 16, 1.3, 4.6], [a0 + 4.2, 7, GOLD, 14, 1.25, 4.8]]) { const p = at(aa, d); disc(p[0], p[1], R + 2.2, GRASS); blob(p[0], p[1], n, v, m, R); }
+    // gold and berries in clearings beside the roads, so they can be reached
+    stops.forEach(([x, y, h], i) => { const s = i % 2 ? 1 : -1, gx = x + Math.cos(h + s * 1.57) * 3.4, gy = y + Math.sin(h + s * 1.57) * 3.4; disc((x + gx) / 2, (y + gy) / 2, 2.2, GRASS); disc(gx, gy, 2.4, GRASS); blob(gx, gy, 12, i === 1 ? BERRY : GOLD, 9, 1.2); });
+  } else if (style === 'lakes') {
+    // Lakes: two big lakes and a few ponds, with lighter woods
+    for (let i = 0; i < 2; i++) lake(16 + r() * 32, 16 + r() * 32, 3.6 + r() * 1.6, 13);
+    for (let i = 0; i < 3; i++) lake(4 + r() * 56, 4 + r() * 56, 1.6 + r() * 1.2, 12);
+    woods(8, 8.5); guard = true; home(r() * 6.283);
+  } else if (style === 'river') {
+    // River: it runs corner to corner between the towns, with a ford in the middle and one on each side
+    const amp = (1.6 + r() * 1.8) * (r() < .5 ? -1 : 1), f1 = .1 + r() * .08, amp2 = (r() - .5) * 1.6, f2 = .21 + r() * .06, L = Math.hypot(CX, CY) + 3;
+    const path = s0 => { const o = amp * Math.sin(f1 * s0) + amp2 * Math.sin(f2 * s0); return [CX - s0 * Math.SQRT1_2 + o * Math.SQRT1_2, CY + s0 * Math.SQRT1_2 + o * Math.SQRT1_2]; };
+    for (let s0 = 0; s0 <= L; s0 += .5) { const p = path(s0); disc(p[0], p[1], 1.55 + .35 * Math.sin(s0 * .37), WATER, 8); }
+    woods(9, 8.5); guard = true; home(r() * 6.283);
+    for (let s0 = 3; s0 < L - 2; s0 += 2.6) { if (r() < .45) continue; const p = path(s0), sd = r() < .5 ? 1 : -1, d = 3.4 + r() * 2.4; blob(p[0] + sd * d * Math.SQRT1_2, p[1] + sd * d * Math.SQRT1_2, 9, TREE, 8.5, 1.7); }
+    guard = false;
+    const fs = 15 + r() * 8; for (const s0 of [0, fs]) { const p = path(s0); disc(p[0], p[1], 2.5, GRASS); }
+  } else {
+    // Grassland: open ground, scattered woods and two ponds
+    for (let i = 0; i < 2; i++) blob(10 + r() * 44, 10 + r() * 44, 45, WATER, 14, 3.2);
+    woods(12, 8.5); home(r() * 6.283);
+  }
+  // both towns must be connected, and each needs food, gold and wood it can actually walk to
+  const sx = 9, sy = 12, goal = (MH - 13) * MW + (MW - 10), q = [sy * MW + sx], seen = new Uint8Array(N);
+  if (t[q[0]] || t[goal]) return null; seen[q[0]] = 1;
+  for (let h = 0; h < q.length; h++) { const c = q[h], x = c % MW, y = (c / MW) | 0;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + dx, ny = y + dy, n = ny * MW + nx; if (nx < 0 || ny < 0 || nx >= MW || ny >= MH || seen[n] || t[n]) continue; seen[n] = 1; q.push(n); } }
+  if (!seen[goal]) return null;
   let nb = 0, ng = 0, nt = 0;
-  for (let y = 0; y < 26; y++) for (let x = 0; x < 26; x++) { const v = t[y * MW + x], d = Math.hypot(x - 9, y - 9); if (v === BERRY && d < 10) nb++; if (v === GOLD && d < 10) ng++; if (v === TREE && d < 15) nt++; }
-  if (nb < 5 || ng < 5 || nt < 25) return null;
-  // bases must be connected
-  const seen = new Uint8Array(N), q = [12 * MW + 9]; seen[q[0]] = 1; const goal = (MH - 13) * MW + (MW - 10);
-  if (t[q[0]] || t[goal]) return null;
-  for (let h = 0; h < q.length; h++) { const c = q[h], x = c % MW, y = (c / MW) | 0; if (c === goal) return t;
-    if (x > 0 && !seen[c - 1] && !t[c - 1]) { seen[c - 1] = 1; q.push(c - 1); } if (x < MW - 1 && !seen[c + 1] && !t[c + 1]) { seen[c + 1] = 1; q.push(c + 1); }
-    if (y > 0 && !seen[c - MW] && !t[c - MW]) { seen[c - MW] = 1; q.push(c - MW); } if (y < MH - 1 && !seen[c + MW] && !t[c + MW]) { seen[c + MW] = 1; q.push(c + MW); } }
-  return null;
+  for (let y = 0; y < 28; y++) for (let x = 0; x < 28; x++) {
+    const i = y * MW + x, v = t[i]; if (v !== BERRY && v !== GOLD && v !== TREE) continue;
+    if (!((x > 0 && seen[i - 1]) || (x < MW - 1 && seen[i + 1]) || (y > 0 && seen[i - MW]) || (y < MH - 1 && seen[i + MW]))) continue;
+    const d = Math.hypot(x - 9, y - 9); if (v === BERRY && d < 10.5) nb++; if (v === GOLD && d < 10.5) ng++; if (v === TREE && d < 15) nt++;
+  }
+  return nb >= 4 && ng >= 4 && nt >= 12 ? t : null;
 }
 
 /* ---------- world ---------- */
+const newPlayer = () => ({ res: [0, 0, 0], pop: 0, cap: 0, kills: 0, lost: 0, razed: 0, alert: -999, housed: -999, gm: 1, bell: 0, tech: 0, age: 0, st: calcStats(0) });
 function create(seed, opts) {
   opts = opts || {};
-  const tiles = genMap(seed);
-  const w = { seed, tick: 0, tiles, amt: new Float32Array(N), occ: new Int32Array(N), blk: new Uint8Array(N), ents: new Map(), nid: 1, players: [], proj: [], events: [], tchg: [], winner: -1, ais: [], pb: 0, r: rng32(seed ^ 0x5bd1e995) };
+  const g = genMap(seed, opts.map), tiles = g.tiles;
+  const w = { seed, map: g.style, tick: 0, tiles, amt: new Float32Array(N), occ: new Int32Array(N), blk: new Uint8Array(N), ents: new Map(), nid: 1, players: [], proj: [], events: [], tchg: [], winner: -1, ais: [], pb: 0, r: rng32(seed ^ 0x5bd1e995) };
   for (let i = 0; i < N; i++) { w.amt[i] = AMT0[tiles[i]]; w.blk[i] = tiles[i] ? 1 : 0; }
-  for (let p = 0; p < 2; p++) w.players.push({ res: [200, 260, 100], pop: 0, cap: 0, kills: 0, lost: 0, razed: 0, alert: -999, housed: -999, gm: 1, bell: 0 });
-  const tcs = [[8, 8], [MW - 11, MH - 11]];
+  for (let p = 0; p < 2; p++) { const P = newPlayer(); P.res = [200, 260, 100]; w.players.push(P); }
   for (let p = 0; p < 2; p++) {
-    const [tx, ty] = tcs[p]; addBld(w, 'tc', p, tx, ty, true);
-    for (let i = 0; i < 3; i++) addUnit(w, 'vil', p, (tx + 0.5 + i) * TS, (p ? ty - 0.6 : ty + 3.6) * TS);
+    const [tx, ty] = g.bases[p], down = ty < MH / 2; addBld(w, 'tc', p, tx, ty, true);
+    for (let i = 0; i < 3; i++) { const v = addUnit(w, 'vil', p, (tx + 0.5 + i) * TS, (down ? ty + 3.6 : ty - 0.6) * TS); v.face = down ? Math.PI / 2 : -Math.PI / 2; }
   }
   (opts.ai || []).forEach((d, p) => { if (d && DIFF[d]) { w.ais.push({ p, D: DIFF[d], mode: 0, wave: 0, next: DIFF[d].t0 }); w.players[p].gm = DIFF[d].gm; } });
   return w;
 }
-function mirror(seed) {
-  return { seed, tick: 0, tiles: genMap(seed), amt: null, occ: new Int32Array(N), ents: new Map(), players: [0, 1].map(() => ({ res: [0, 0, 0], pop: 0, cap: 0, kills: 0, lost: 0, razed: 0, bell: 0 })), winner: -1 };
+function mirror(seed, map) {
+  const g = genMap(seed, map);
+  return { seed, map: g.style, tick: 0, tiles: g.tiles, amt: null, occ: new Int32Array(N), ents: new Map(), players: [newPlayer(), newPlayer()], winner: -1 };
 }
 function addUnit(w, k, o, x, y) {
-  const d = UD[k];
-  const e = { id: w.nid++, k, o, u: 1, x, y, px: x, py: y, hp: d.hp, st: 'idle', act: 0, face: o ? Math.PI : 0, cd: 0, carry: 0, ct: 0, gr: -1, gx: 0, gy: 0, gb: 0, tgt: 0, path: null, pi: 0, gk: null, rp: 0, rpc: 0, part: false, bd: 0, bt: 0, am: null, dx: 0, dy: 0, anch: false, hit: -999, gs: 0, gar: 0, prev: null };
+  const e = { id: w.nid++, k, o, u: 1, x, y, px: x, py: y, hp: w.players[o].st.u[k].hp, st: 'idle', act: 0, face: o ? Math.PI : 0, cd: 0, carry: 0, ct: 0, gr: -1, gx: 0, gy: 0, gb: 0, tgt: 0, path: null, pi: 0, gk: null, rp: 0, rpc: 0, part: false, bd: 0, bt: 0, am: null, dx: 0, dy: 0, anch: false, hit: -999, gs: 0, gar: 0, prev: null, faith: 100, cv: 0 };
   w.ents.set(e.id, e); w.players[o].pop++; return e;
 }
 function addBld(w, k, o, tx, ty, done) {
@@ -223,14 +317,14 @@ function approach(w, e, R, reach, key, exp) {
 }
 
 /* ---------- combat ---------- */
-function damage(a, t, ranged) { const td = t.u ? UD[t.k] : BD[t.k]; let d = a.atk; if (a.bonus && a.bonus[td.cls]) d *= a.bonus[td.cls]; d -= ranged ? td.pa : td.ma; return d < 1 ? 1 : d; }
+function damage(w, a, t, ranged) { const S = w.players[t.o].st, td = t.u ? S.u[t.k] : S.b[t.k]; let d = a.atk; if (a.bonus && a.bonus[td.cls]) d *= a.bonus[td.cls]; d -= ranged ? td.pa : td.ma; return d < 1 ? 1 : d; }
 function hurt(w, t, dm, src, so) {
   if (!w.ents.has(t.id) || (t.u && t.gar)) return;
   t.hp -= dm; t.hit = w.tick;
   const P = w.players[t.o];
   if (w.tick - P.alert > 160) { P.alert = w.tick; w.events.push({ e: 'alert', o: t.o, x: t.x | 0, y: t.y | 0 }); }
   if (t.hp <= 0) { kill(w, t, so); return; }
-  if (t.u && t.k !== 'vil' && src && src.u && w.ents.has(src.id)) {
+  if (t.u && t.k !== 'vil' && t.k !== 'monk' && src && src.u && w.ents.has(src.id)) {
     if (t.st === 'idle') { t.st = 'atk'; t.tgt = src.id; t.gk = null; }
     else if (t.st === 'atk' && t.tgt !== src.id) { const c = w.ents.get(t.tgt); if (c && !c.u && !BD[c.k].atk) { t.tgt = src.id; t.gk = null; } }
   }
@@ -254,7 +348,7 @@ function kill(w, t, by) {
   }
 }
 function fire(w, e, t, d) {
-  const dm = damage(d, t, d.rng > 0);
+  const dm = damage(w, d, t, d.rng > 0);
   if (d.rng > 0) {
     const T = Math.max(0.12, Math.hypot(t.x - e.x, t.y - e.y) / 280);
     w.proj.push({ tid: t.id, dmg: dm, t: T, src: e.id, o: e.o });
@@ -385,11 +479,48 @@ function nextBuild(w, e) {
 function afterTarget(w, e) {
   e.tgt = 0; e.gk = null; e.path = null;
   if (e.am) { e.st = 'amove'; return; }
-  if (e.k !== 'vil') { const t = acquire(w, e, UD[e.k].los * TS + 16, true); if (t) { e.tgt = t.id; e.st = 'atk'; return; } }
+  if (e.k !== 'vil' && e.k !== 'monk') { const t = acquire(w, e, w.players[e.o].st.u[e.k].los * TS + 16, true); if (t) { e.tgt = t.id; e.st = 'atk'; return; } }
   reset(w, e);
 }
+/* ---------- monks ---------- */
+const tileKey = t => Math.floor(t.x / TS) + Math.floor(t.y / TS) * MW;
+function hurtFriend(w, e, rad) {
+  let best = null, bd = rad * rad;
+  for (const t of w.ents.values()) { if (!t.u || t.o !== e.o || t.gar || t.id === e.id || t.hp >= w.players[t.o].st.u[t.k].hp) continue; const d2 = (t.x - e.x) ** 2 + (t.y - e.y) ** 2; if (d2 < bd) { bd = d2; best = t; } }
+  return best;
+}
+/* A converted unit simply changes sides where it stands. */
+function convert(w, t, m) {
+  const from = t.o, to = m.o, Pf = w.players[from], Pt = w.players[to];
+  reset(w, t); t.prev = null; t.cd = 0; t.cv = 0;
+  Pf.pop--; Pf.lost++; Pt.pop++; Pt.kills++;
+  t.o = to; t.hp = Math.min(t.hp, Pt.st.u[t.k].hp); t.hit = w.tick;
+  m.faith = 0; m.cv = 0; reset(w, m);
+  w.events.push({ e: 'conv', id: t.id, o: to, from, k: t.k, x: t.x | 0, y: t.y | 0 });
+}
+/* ---------- research ---------- */
+function techQueued(w, p, t) { for (const e of w.ents.values()) if (!e.u && e.o === p && e.q && e.q.indexOf(t) >= 0) return true; return false; }
+function castleNeeds(w, p) { const got = new Set(); for (const e of w.ents.values()) if (!e.u && e.o === p && e.done && CASTLE_REQ.indexOf(e.k) >= 0) got.add(e.k); return Math.max(0, 2 - got.size); }
+/* Why a technology can't be researched right now, or '' if it can. */
+function techBlock(w, p, t) {
+  const T = TECH[t], P = w.players[p]; if (!T) return 'Unknown';
+  if (has(P.tech, t)) return 'Already researched';
+  if (techQueued(w, p, t)) return 'Already being researched';
+  if (T.age && P.age < T.age) return 'Requires the Castle Age';
+  if (T.req && !has(P.tech, T.req)) return 'Requires ' + TECH[T.req].n;
+  if (t === 'castle' && castleNeeds(w, p) > 0) return 'Requires two of: Barracks, Archery Range, Stable, Blacksmith';
+  return '';
+}
+function learn(w, p, t) {
+  const P = w.players[p], old = P.st;
+  P.tech |= 1 << TECH[t].i; if (t === 'castle') P.age = 1;
+  P.st = calcStats(P.tech);
+  for (const e of w.ents.values()) if (e.u && e.o === p) { const dh = P.st.u[e.k].hp - old.u[e.k].hp; if (dh > 0) e.hp += dh; }
+  w.events.push({ e: t === 'castle' ? 'age' : 'tech', o: p, t });
+}
 function unitTick(w, e) {
-  const d = UD[e.k]; e.act = e.st === 'idle' ? 0 : 5; if (e.cd > 0) e.cd -= DT;
+  const d = w.players[e.o].st.u[e.k]; e.act = e.st === 'idle' ? 0 : 5; if (e.cd > 0) e.cd -= DT;
+  if (e.k === 'monk' && e.faith < 100) e.faith = Math.min(100, e.faith + DT * 100 / FAITH_T);
   switch (e.st) {
     case 'gar': e.act = 6; if (e.hp < d.hp && (w.tick + e.id) % TPS === 0) e.hp = Math.min(d.hp, e.hp + 1); break;
     case 'enter': {
@@ -400,14 +531,34 @@ function unitTick(w, e) {
       break;
     }
     case 'idle':
-      if (e.k !== 'vil' && (w.tick + e.id) % 6 === 0) { const t = acquire(w, e, d.los * TS + 16, true); if (t) { e.tgt = t.id; e.st = 'atk'; e.gk = null; } }
+      if (e.k === 'monk') { if ((w.tick + e.id) % 8 === 0) { const t = hurtFriend(w, e, d.los * TS); if (t) { e.st = 'heal'; e.tgt = t.id; e.gk = null; } } }
+      else if (e.k !== 'vil' && (w.tick + e.id) % 6 === 0) { const t = acquire(w, e, d.los * TS + 16, true); if (t) { e.tgt = t.id; e.st = 'atk'; e.gk = null; } }
       break;
+    case 'heal': {
+      const t = w.ents.get(e.tgt);
+      if (!t || !t.u || t.o !== e.o || t.gar || t.hp >= w.players[t.o].st.u[t.k].hp) { reset(w, e); const n = hurtFriend(w, e, d.los * TS); if (n) { e.st = 'heal'; e.tgt = n.id; } break; }
+      const r = approach(w, e, rectOf(t), 50, 'h' + t.id + ':' + tileKey(t), 0);
+      if (r === 1) { e.act = 7; e.face = Math.atan2(t.y - e.y, t.x - e.x); t.hp = Math.min(w.players[t.o].st.u[t.k].hp, t.hp + HEAL * DT); if ((w.tick + e.id) % TPS === 0) w.events.push({ e: 'heal', id: t.id, x: t.x | 0, y: t.y | 0 }); }
+      else if (r === 2) reset(w, e);
+      break;
+    }
+    case 'conv': {
+      const t = w.ents.get(e.tgt);
+      if (!t || !t.u || t.o === e.o || t.gar || t.k === 'monk' || e.faith < 100) { reset(w, e); break; }
+      const r = approach(w, e, rectOf(t), d.rng, 'c' + t.id + ':' + tileKey(t), 0);
+      if (r === 1) {
+        e.act = 8; e.face = Math.atan2(t.y - e.y, t.x - e.x); e.cv += DT;
+        // after four seconds of chanting, a 30% chance each second; never longer than ten
+        if (e.cv >= 4 && (w.tick + e.id) % TPS === 0 && (e.cv >= 10 || w.r() < .3)) convert(w, t, e);
+      } else { e.cv = Math.max(0, e.cv - DT * 2); if (r === 2) reset(w, e); }
+      break;
+    }
     case 'move': {
       const r = approach(w, e, { x0: e.dx, y0: e.dy, x1: e.dx, y1: e.dy }, 2, 'm' + e.dx + ',' + e.dy, 0);
       if (r) reset(w, e); break;
     }
     case 'amove': {
-      if ((w.tick + e.id) % 6 === 0) { const t = acquire(w, e, d.los * TS + 16, true); if (t) { e.tgt = t.id; e.st = 'atk'; e.gk = null; e.path = null; break; } }
+      if (e.k !== 'monk' && (w.tick + e.id) % 6 === 0) { const t = acquire(w, e, d.los * TS + 16, true); if (t) { e.tgt = t.id; e.st = 'atk'; e.gk = null; e.path = null; break; } }
       const r = approach(w, e, { x0: e.am[0], y0: e.am[1], x1: e.am[0], y1: e.am[1] }, 3, 'm' + e.am[0] + ',' + e.am[1], 0);
       if (r === 1) reset(w, e);
       else if (r === 2) { const t = nearEnemyBld(w, e, 6 * TS); if (t) { e.tgt = t.id; e.st = 'atk'; e.gk = null; e.path = null; } else reset(w, e); }
@@ -499,7 +650,7 @@ function unitTick(w, e) {
 }
 function spawnPos(w, b) {
   const d = BD[b.k]; let best = null, bd = 1e18;
-  const rx = b.rx >= 0 ? b.rx : b.x, ry = b.rx >= 0 ? b.ry : b.y + (b.o ? -1000 : 1000);
+  const rx = b.rx >= 0 ? b.rx : b.x, ry = b.rx >= 0 ? b.ry : b.y + (b.y < MH * TS / 2 ? 1000 : -1000);
   for (let ring = 1; ring <= 3 && !best; ring++)
     for (let y = b.ty - ring; y < b.ty + d.h + ring; y++) for (let x = b.tx - ring; x < b.tx + d.w + ring; x++) {
       if (x < 0 || y < 0 || x >= MW || y >= MH) continue;
@@ -510,10 +661,12 @@ function spawnPos(w, b) {
   return best || [b.x, b.y];
 }
 function bldTick(w, b) {
-  const d = BD[b.k], P = w.players[b.o];
+  const P = w.players[b.o], d = P.st.b[b.k];
   if (!b.done) return;
   if (b.q.length) {
-    if (P.pop >= Math.min(P.cap, MAXPOP)) { if (w.tick - P.housed > 300) { P.housed = w.tick; msg(w, b.o, P.cap >= MAXPOP ? 'Population limit reached' : 'Build more houses to train more units'); } }
+    const T = TECH[b.q[0]];
+    if (!T && P.pop >= Math.min(P.cap, MAXPOP)) { if (w.tick - P.housed > 300) { P.housed = w.tick; msg(w, b.o, P.cap >= MAXPOP ? 'Population limit reached' : 'Build more houses to train more units'); } }
+    else if (T) { b.qt += DT; if (b.qt >= T.time) { const t = b.q.shift(); b.qt = 0; learn(w, b.o, t); } }
     else {
       b.qt += DT;
       if (b.qt >= UD[b.q[0]].time) {
@@ -581,7 +734,25 @@ function cmd(w, p, c) {
     }
     case 'attack': {
       const t = w.ents.get(c.t); if (!t || t.o === p) return;
-      units().forEach(e => { reset(w, e); e.st = 'atk'; e.tgt = t.id; });
+      const us = units(), monks = us.filter(e => e.k === 'monk');
+      us.forEach(e => { if (e.k !== 'monk') { reset(w, e); e.st = 'atk'; e.tgt = t.id; } });
+      if (monks.length && t.u) {
+        if (t.k === 'monk') { msg(w, p, 'Monks cannot convert other monks'); return; }
+        const ready = monks.filter(m => m.faith >= 100);
+        if (!ready.length) { msg(w, p, 'Your monk needs to rest before converting again'); return; }
+        ready.forEach(m => { reset(w, m); m.st = 'conv'; m.tgt = t.id; m.cv = 0; });
+      } else if (monks.length) msg(w, p, 'Monks can only convert units');
+      break;
+    }
+    case 'heal': {
+      const t = w.ents.get(c.t); if (!t || !t.u || t.o !== p) return;
+      units().filter(e => e.k === 'monk' && e.id !== t.id).forEach(e => { reset(w, e); e.st = 'heal'; e.tgt = t.id; });
+      break;
+    }
+    case 'research': {
+      const b = w.ents.get(c.b), T = TECH[c.t]; if (!b || b.u || b.o !== p || !b.done || !T || T.at !== b.k || b.q.length >= 8) return;
+      const why = techBlock(w, p, c.t); if (why) { msg(w, p, why); return; }
+      if (pay(w, p, T.cost)) b.q.push(c.t);
       break;
     }
     case 'gather': {
@@ -596,6 +767,7 @@ function cmd(w, p, c) {
     }
     case 'build': {
       const d = BD[c.k]; if (!d || c.k === 'tc' || c.k === 'wall' || c.k === 'gate') return;
+      if (d.age && w.players[p].age < d.age) { msg(w, p, 'The ' + d.n + ' needs the Castle Age'); return; }
       const vs = units().filter(e => e.k === 'vil'); if (!vs.length) return;
       const tiles = (Array.isArray(c.tiles) && c.tiles.length ? c.tiles : [[c.tx, c.ty]]).slice(0, 80);
       let first = null;
@@ -617,8 +789,8 @@ function cmd(w, p, c) {
     }
     case 'cancel': {
       const b = w.ents.get(c.b); if (!b || b.u || b.o !== p || !b.q.length) return;
-      const i = c.i >= 0 && c.i < b.q.length ? c.i | 0 : b.q.length - 1, k = b.q.splice(i, 1)[0];
-      for (let j = 0; j < 3; j++) w.players[p].res[j] += UD[k].cost[j];
+      const i = c.i >= 0 && c.i < b.q.length ? c.i | 0 : b.q.length - 1, k = b.q.splice(i, 1)[0], cost = TECH[k] ? TECH[k].cost : UD[k].cost;
+      for (let j = 0; j < 3; j++) w.players[p].res[j] += cost[j];
       if (i === 0) b.qt = 0;
       break;
     }
@@ -646,46 +818,67 @@ function findSpot(w, k, cx, cy, r0, r1, m) {
   }
   return best;
 }
+const uval = e => { const c = UD[e.k].cost; return (c[0] + c[1] + c[2] + 20) * Math.max(.2, e.hp / UD[e.k].hp); };
+/* What to research next, most useful first, given the units this player is using. */
+function researchPlan(D, mix, age) {
+  const melee = mix.spear + mix.sword + mix.cav, plan = ['fletch', 'forge'];
+  if (D.res >= 2) {
+    const arm = [['scale', mix.spear + mix.sword], ['padded', mix.archer], ['sbard', mix.cav]].sort((a, b) => b[1] - a[1]);
+    for (const [k, n] of arm) if (n >= 2) plan.push(k);
+    if (age) {
+      for (const [k, n] of [['pike', mix.spear], ['longsw', mix.sword], ['xbow', mix.archer]].sort((a, b) => b[1] - a[1])) if (n >= 3) plan.push(k);
+      if (melee >= 3) plan.push('iron'); plan.push('bodkin');
+      if (D.res >= 3) for (const [k, n] of [['chain', mix.spear + mix.sword], ['leather', mix.archer], ['cbard', mix.cav]]) if (n >= 3) plan.push(k);
+    }
+  }
+  return plan;
+}
 function aiThink(w, ai) {
   const p = ai.p, P = w.players[p], D = ai.D, t = w.tick / TPS;
-  const vils = [], army = [], B = {}, foes = [], fb = []; let tc = null, etc = null;
+  const vils = [], army = [], monks = [], B = {}, foes = [], fb = []; let tc = null, etc = null;
   for (const e of w.ents.values()) {
-    if (e.o === p) { if (e.u) (e.k === 'vil' ? vils : army).push(e); else { (B[e.k] || (B[e.k] = [])).push(e); if (e.k === 'tc') tc = e; } }
+    if (e.o === p) { if (e.u) (e.k === 'vil' ? vils : e.k === 'monk' ? monks : army).push(e); else { (B[e.k] || (B[e.k] = [])).push(e); if (e.k === 'tc') tc = e; } }
     else if (e.u) foes.push(e); else { fb.push(e); if (e.k === 'tc') etc = e; }
   }
   if (!tc || !etc) return;
   const cnt = k => B[k] ? B[k].length : 0, pend = k => B[k] ? B[k].filter(b => !b.done).length : 0;
   const can = c => P.res[0] >= c[0] && P.res[1] >= c[1] && P.res[2] >= c[2];
+  const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   const ctx = tc.tx + 1, cty = tc.ty + 1, dirx = Math.sign(etc.x - tc.x) || 1, diry = Math.sign(etc.y - tc.y) || 1;
-  const tot = vils.length;
+  const tot = vils.length, vT = D.v + (P.age ? D.vAge : 0);
+  // after the first wave, save food and gold for the Castle Age a couple of minutes before it is due
+  const saving = !P.age && D.age > 0 && ai.wave >= 1 && t >= D.age - 120, CC = TECH.castle.cost;
+  let hold = null;   // a research cost being put aside
+  const spare = c => can(c) && (!saving || (P.res[0] - c[0] >= CC[0] && P.res[2] - c[2] >= CC[2])) && (!hold || (P.res[0] - c[0] >= hold[0] && P.res[1] - c[1] >= hold[1] && P.res[2] - c[2] >= hold[2]));
   const build = (k, cx, cy, r0, r1, who) => {
     if (!can(BD[k].cost)) return false;
-    const s = findSpot(w, k, cx, cy, r0, r1, k === 'farm' ? 0 : 1); if (!s) return false;
+    const m = k === 'farm' ? 0 : 1;   // crowded towns (Black Forest) fall back to any open ground near the Town Center
+    const s = findSpot(w, k, cx, cy, r0, r1, m) || findSpot(w, k, ctx, cty, 3, 22, m) || (m ? findSpot(w, k, ctx, cty, 3, 22, 0) : null); if (!s) return false;
     let bv = who || null, bd = 1e18;
-    if (!bv) for (const v of vils) { if (v.st === 'build') continue; const d = (v.x - s[0] * TS) ** 2 + (v.y - s[1] * TS) ** 2; if (d < bd) { bd = d; bv = v; } }
+    if (!bv) for (const v of vils) { if (v.st === 'build' || v.gar) continue; const d = (v.x - s[0] * TS) ** 2 + (v.y - s[1] * TS) ** 2; if (d < bd) { bd = d; bv = v; } }
     if (!bv) return false;
     cmd(w, p, { c: 'build', k, ids: [bv.id], tx: s[0], ty: s[1] }); return true;
   };
   // villagers and houses
-  if (tot + tc.q.length < D.v && tc.q.length < 2 && can(UD.vil.cost)) cmd(w, p, { c: 'train', b: tc.id, u: 'vil' });
-  let queued = 0; for (const k in B) for (const b of B[k]) queued += b.q.length;
+  if (tot + tc.q.filter(k => k === 'vil').length < vT && tc.q.length < 2 && can(UD.vil.cost)) cmd(w, p, { c: 'train', b: tc.id, u: 'vil' });
+  let queued = 0; for (const k in B) for (const b of B[k]) queued += b.q.filter(k2 => !TECH[k2]).length;
   if (P.cap < MAXPOP && P.cap - P.pop - queued <= 2 && pend('house') < 1) build('house', ctx, cty, 4, 15);
   // foundations nobody is working on
   for (const k in B) for (const b of B[k]) {
     if (b.done || vils.some(v => v.st === 'build' && v.tgt === b.id)) continue;
-    let bv = null, bd = 1e18; for (const v of vils) { if (v.st === 'build') continue; const d = (v.x - b.x) ** 2 + (v.y - b.y) ** 2; if (d < bd) { bd = d; bv = v; } }
+    let bv = null, bd = 1e18; for (const v of vils) { if (v.st === 'build' || v.gar) continue; const d = (v.x - b.x) ** 2 + (v.y - b.y) ** 2; if (d < bd) { bd = d; bv = v; } }
     if (bv) cmd(w, p, { c: 'assist', ids: [bv.id], b: b.id });
   }
   // put idle villagers to work
   const n = [0, 0, 0], idle = [];
   for (const v of vils) { if ((v.st === 'gather' || v.st === 'return') && v.gr >= 0) n[v.gr]++; else if (v.st === 'idle') idle.push(v); }
-  const want = tot < 7 ? [.6, .4, 0] : tot < 12 ? [.48, .4, .12] : [.42, .38, .2];
+  const want = saving ? [.5, .22, .28] : P.age && D.smart ? [.4, .3, .3] : tot < 7 ? [.6, .4, 0] : tot < 12 ? [.48, .4, .12] : [.42, .38, .2];
   const assign = (v, type) => {
     const jx = ctx + Math.round((w.r() - .5) * 6), jy = cty + Math.round((w.r() - .5) * 6);
     if (type === 0) {
       const r = findRes(w, jx, jy, BERRY, 13); if (r) { cmd(w, p, { c: 'gather', ids: [v.id], tx: r[0], ty: r[1] }); return true; }
       const f = freeFarm(w, v); if (f) { cmd(w, p, { c: 'gather', ids: [v.id], b: f.id }); return true; }
-      if (pend('farm') < 2 && cnt('farm') < 10) return build('farm', ctx, cty, 3, 11, v);
+      if (pend('farm') < 2 && cnt('farm') < 12) return build('farm', ctx, cty, 3, 11, v);
       return false;
     }
     const r = findRes(w, jx, jy, type === 1 ? TREE : GOLD, 26); if (!r) return false;
@@ -695,9 +888,15 @@ function aiThink(w, ai) {
     const order = [0, 1, 2].sort((a, b) => (want[b] * tot - n[b]) - (want[a] * tot - n[a]));
     for (const ty of order) if (assign(v, ty)) { n[ty]++; break; }
   }
-  // rebalance: move one gatherer from a piled-up resource to a scarce one
+  // rebalance: move one gatherer from a piled-up resource to a scarce one; smarter players also steer toward the split they want
+  ai.k = (ai.k || 0) + 1;
   { let hi = 0, lo = 0; for (let i = 1; i < 3; i++) { if (P.res[i] > P.res[hi]) hi = i; if (P.res[i] < P.res[lo]) lo = i; }
-    if (P.res[hi] > 350 && P.res[lo] < 90 && hi !== lo) { const v = vils.find(x => x.st === 'gather' && x.gr === hi && !x.gb); if (v) assign(v, lo); } }
+    if (P.res[hi] > 350 && P.res[lo] < 90 && hi !== lo) { const v = vils.find(x => x.st === 'gather' && x.gr === hi && !x.gb); if (v && assign(v, lo)) { n[hi]--; n[lo]++; } }
+    else if (D.smart && ai.k % 4 === 0) {
+      let over = -1, under = -1, ov = 1.5, un = -1.5;
+      for (let i = 0; i < 3; i++) { const dl = n[i] - want[i] * tot; if (dl > ov) { ov = dl; over = i; } if (dl < un) { un = dl; under = i; } }
+      if (over >= 0 && under >= 0) { const v = vils.find(x => (x.st === 'gather' || x.st === 'return') && x.gr === over && !x.gb && x.carry < 3); if (v && assign(v, under)) { n[over]--; n[under]++; } }
+    } }
   // storehouses near distant wood and gold
   if (tot >= 7 && cnt('store') < 3 && !pend('store')) {
     for (const type of [TREE, GOLD]) {
@@ -706,46 +905,116 @@ function aiThink(w, ai) {
       if (near > 7) { build('store', r[0], r[1], 1.5, 6); break; }
     }
   }
-  // military buildings
+  // buildings
   let save = false;
-  const pm = pend('barracks') + pend('range') + pend('stable') + pend('tower');
+  const pm = pend('barracks') + pend('range') + pend('stable') + pend('tower') + pend('smith') + pend('monastery');
   let need = null;
   if (tot >= 6 && !cnt('barracks')) need = 'barracks'; else if (tot >= 10 && !cnt('range')) need = 'range'; else if (tot >= 13 && !cnt('stable')) need = 'stable';
+  else if (D.smithV && tot >= D.smithV && ai.wave >= 1 && !cnt('smith')) need = 'smith';
   else if (D.q > 1 && t > 420 && cnt('barracks') < 2) need = 'barracks'; else if (D.cap > 20 && t > 300 && cnt('tower') < 1) need = 'tower';
+  else if (P.age && D.monks && !cnt('monastery')) need = 'monastery'; else if (P.age && D.q > 1 && cnt('stable') < 2 && t > 760) need = 'stable';
   if (need && !pm && !build(need, ctx + dirx * 5, cty + diry * 5, 3, 14)) save = true;
-  // army
-  let milQ = 0; for (const k of ['barracks', 'range', 'stable']) for (const b of (B[k] || [])) milQ += b.q.length;
-  let room = D.cap - army.length - milQ;
-  const ecav = foes.filter(f => f.k === 'cav').length;
+  // mix of our army and theirs
+  const mix = { spear: 0, sword: 0, archer: 0, cav: 0 }, fm = { inf: 0, arc: 0, cav: 0, monk: 0 }; let fN = 0;
+  for (const a of army) mix[a.k]++;
+  for (const f of foes) { if (f.k === 'vil') continue; fm[UD[f.k].cls]++; fN++; }
+  // research: the Castle Age first, then upgrades for the units in use, without delaying the age
+  if (!P.age && D.age > 0 && ai.wave >= 1 && t >= D.age && !techBlock(w, p, 'castle') && can(CC)) cmd(w, p, { c: 'research', b: tc.id, t: 'castle' });
+  if (D.res && !saving && ai.wave >= 1) {
+    // every so often the next useful technology is due; until it can be paid for, units leave its cost aside
+    let next = null;
+    for (const tk of researchPlan(D, mix, P.age)) { if (techBlock(w, p, tk)) continue; const b = (B[TECH[tk].at] || []).find(x => x.done && !x.q.length); if (b) { next = [tk, b]; break; } }
+    if (next && t >= (ai.resAt || 0)) {
+      const T = TECH[next[0]];
+      if (can(T.cost)) { cmd(w, p, { c: 'research', b: next[1].id, t: next[0] }); ai.resAt = t + D.resGap; } else hold = T.cost;
+    }
+  }
+  // army: each building trains what the army lacks most against what the enemy fields
+  let milQ = 0; for (const k of ['barracks', 'range', 'stable', 'monastery']) for (const b of (B[k] || [])) milQ += b.q.filter(k2 => !TECH[k2]).length;
+  let room = D.cap - army.length - monks.length - milQ;
+  const sh = k => fN ? fm[k] / fN : 0, wt = { spear: .25 + 1.6 * sh('cav'), sword: .25 + .35 * sh('arc'), archer: .25 + 1.3 * sh('inf'), cav: .25 + 1.3 * sh('arc') + .9 * sh('monk') };
+  const wsum = wt.spear + wt.sword + wt.archer + wt.cav, aN = Math.max(1, army.length), lack = k => wt[k] / wsum - mix[k] / aN;
+  const prod = [];
   for (const k of ['barracks', 'range', 'stable']) for (const b of (B[k] || [])) {
     if (!b.done) continue;
     if (b.rx < 0) { const f = nearFree(w, clamp(ctx + dirx * 6, 1, MW - 2), clamp(cty + diry * 6, 1, MH - 2), p, 6); if (f) cmd(w, p, { c: 'rally', b: b.id, x: f[0] * TS + 16, y: f[1] * TS + 16 }); }
-    if (b.q.length >= D.q || room <= 0) continue;
-    const u = k === 'barracks' ? ((ecav >= 2 || P.res[2] < 25 || w.r() < 0.4) ? 'spear' : 'sword') : k === 'range' ? 'archer' : 'cav';
-    const c = UD[u].cost;
-    if ((save && c[1] > 0) || (tot < D.v && c[0] > 0 && P.res[0] < c[0] + 20)) continue;
-    if (can(c)) { cmd(w, p, { c: 'train', b: b.id, u }); room--; }
+    if (b.q.length >= D.q) continue;
+    const u = k !== 'barracks' ? (k === 'range' ? 'archer' : 'cav') : !D.smart ? (fm.cav >= 2 || P.res[2] < 25 || w.r() < .4 ? 'spear' : 'sword') : (P.res[2] < 25 || lack('spear') > lack('sword') ? 'spear' : 'sword');
+    prod.push([D.smart ? lack(u) : 0, b, u]);
   }
-  // defend, then attack in waves
+  if (D.smart) prod.sort((a, b) => b[0] - a[0]);
+  for (const [, b, u] of prod) {
+    if (room <= 0) break; const c = UD[u].cost;
+    if ((save && c[1] > 0) || (tot < vT && c[0] > 0 && P.res[0] < c[0] + 20)) continue;
+    if (spare(c)) { cmd(w, p, { c: 'train', b: b.id, u }); room--; }
+  }
+  if (P.age && D.monks && monks.length < D.monks) for (const b of (B.monastery || [])) if (b.done && !b.q.length && spare(UD.monk.cost)) { cmd(w, p, { c: 'train', b: b.id, u: 'monk' }); break; }
+  // monks convert the most valuable enemy in reach, otherwise keep a little behind the army
+  const field = army.filter(a => dist(a, tc) > 15 * TS);
+  let cx = 0, cy = 0; for (const a of field) { cx += a.x; cy += a.y; } if (field.length) { cx /= field.length; cy /= field.length; }
+  for (const m of monks) {
+    if (m.st === 'conv') continue;
+    if (m.faith >= 100) {
+      let best = null, bv = 0;
+      for (const f of foes) { if (f.k === 'monk' || f.k === 'vil' || f.gar) continue; const d = dist(m, f); if (d > 7 * TS) continue; const v = (f.k === 'cav' ? 3 : f.k === 'sword' ? 1.6 : 1.2) * (1.3 - d / (10 * TS)); if (v > bv) { bv = v; best = f; } }
+      if (best) { cmd(w, p, { c: 'attack', ids: [m.id], t: best.id }); continue; }
+    }
+    if (m.st === 'idle' && field.length >= 2) { const bx = cx - dirx * 2.5 * TS, by = cy - diry * 2.5 * TS; if (Math.hypot(m.x - bx, m.y - by) > 4 * TS) cmd(w, p, { c: 'move', ids: [m.id], x: bx, y: by }); }
+  }
+  // town bell when a big force is at the Town Center and the army can't hold it; all clear once it has gone
+  const raiders = foes.filter(f => f.k !== 'vil' && f.k !== 'monk' && dist(f, tc) < 12 * TS), guards = army.filter(a => dist(a, tc) < 14 * TS).length;
+  if (D.smart) {
+    const close = raiders.filter(f => dist(f, tc) < 10 * TS).length;
+    if (!P.bell) { if (close >= 4 && close > guards * 1.3 && t - (ai.bellOff || -99) > 40) { cmd(w, p, { c: 'bell' }); ai.calm = 0; ai.bellOn = t; } }
+    else {
+      ai.calm = close > 1 ? 0 : (ai.calm || 0) + D.iv;
+      // the bell never lasts long: villagers can't hide forever while raiders wait outside the arrows
+      if (ai.calm >= 6 * TPS || t - ai.bellOn > 35) { cmd(w, p, { c: 'clear' }); ai.bellOff = t; }
+    }
+  }
+  // defend
   let threat = null, td = (13 * TS) ** 2;
   for (const f of foes) { const d = (f.x - tc.x) ** 2 + (f.y - tc.y) ** 2; if (d < td) { td = d; threat = f; } }
   if (threat) {
-    const ids = army.filter(a => a.st !== 'atk' && Math.hypot(a.x - tc.x, a.y - tc.y) < 28 * TS).map(a => a.id);
+    const ids = army.filter(a => a.st !== 'atk' && dist(a, tc) < 28 * TS).map(a => a.id);
     if (ids.length) cmd(w, p, { c: 'amove', ids, x: threat.x, y: threat.y });
-    return;
+    ai.raid = null; return;
   }
-  const needArmy = Math.min(D.w0 + D.wg * ai.wave, Math.min(28, D.cap - 2));
-  const home = [], field = []; let away = 0;
-  for (const a of army) { const far = Math.hypot(a.x - tc.x, a.y - tc.y) > 15 * TS; if (far) away++; if (a.st === 'idle') (far ? field : home).push(a); }
+  // raids: a few riders go after villagers working far from their Town Center, then come home
+  const rset = new Set(ai.raid || []), party = army.filter(a => rset.has(a.id));
+  if (ai.raid && (party.length < 2 || t - ai.raidT > 50)) { if (party.length) cmd(w, p, { c: 'move', ids: party.map(a => a.id), x: ctx * TS + dirx * 5 * TS, y: cty * TS + diry * 5 * TS }); ai.raid = null; rset.clear(); }
+  else if (ai.raid) for (const a of party) if (a.st === 'idle') { let tv = null, bd = (10 * TS) ** 2; for (const f of foes) { if (f.k !== 'vil' || f.gar) continue; const d = (f.x - a.x) ** 2 + (f.y - a.y) ** 2; if (d < bd) { bd = d; tv = f; } } if (tv) cmd(w, p, { c: 'attack', ids: [a.id], t: tv.id }); }
+  if (D.raid && !ai.raid && ai.wave >= 1 && ai.mode === 0 && t >= (ai.raidAt || 0)) {
+    const riders = army.filter(a => a.k === 'cav' && a.st === 'idle' && dist(a, tc) < 16 * TS);
+    if (riders.length >= 3) {
+      let tv = null, best = 8 * TS; for (const f of foes) { if (f.k !== 'vil' || f.gar) continue; const d = dist(f, etc); if (d > best) { best = d; tv = f; } }
+      if (tv) { const ids = riders.slice(0, 4).map(a => a.id); cmd(w, p, { c: 'amove', ids, x: tv.x, y: tv.y }); ai.raid = ids; ai.raidT = t; ids.forEach(i => rset.add(i)); }
+      ai.raidAt = t + D.raid;
+    }
+  }
+  // attack in waves, pull back when clearly outmatched
+  const fighters = army.filter(a => !rset.has(a.id)), needArmy = Math.min(D.w0 + D.wg * ai.wave, Math.min(28, D.cap - 2));
+  const home = [], away = []; for (const a of fighters) { const far = dist(a, tc) > 15 * TS; if (far) away.push(a); else if (a.st === 'idle') home.push(a); }
   if (ai.mode === 0) {
-    if (t >= ai.next && army.length >= needArmy) { ai.mode = 1; ai.wave++; cmd(w, p, { c: 'amove', ids: army.map(a => a.id), x: etc.x, y: etc.y }); }
+    if (t >= ai.next && fighters.length >= needArmy) { ai.mode = 1; ai.wave++; cmd(w, p, { c: 'amove', ids: fighters.map(a => a.id), x: etc.x, y: etc.y }); }
   } else {
-    for (const a of field) {
+    if (D.smart && away.length) {
+      let mx = 0, my = 0; for (const a of away) { mx += a.x; my += a.y; } mx /= away.length; my /= away.length;
+      let ours = 0, theirs = 0; for (const a of away) ours += uval(a);
+      for (const f of foes) if (f.k !== 'vil' && Math.hypot(f.x - mx, f.y - my) < 9 * TS) theirs += uval(f);
+      for (const b of fb) if ((b.k === 'tc' || b.k === 'tower') && b.done && Math.hypot(b.x - mx, b.y - my) < 8 * TS) theirs += b.k === 'tc' ? 260 + 70 * (b.gar ? b.gar.length : 0) : 140;
+      if (theirs > 0 && ours < theirs * .55) {
+        cmd(w, p, { c: 'move', ids: away.map(a => a.id), x: ctx * TS + dirx * 4 * TS, y: cty * TS + diry * 4 * TS });
+        ai.mode = 0; ai.next = t + 55; return;
+      }
+    }
+    for (const a of away) {
+      if (a.st !== 'idle') continue;
       let tb = etc, bd = 1e18; for (const b of fb) { if (b.k === 'wall' || b.k === 'gate') continue; const d = (b.x - a.x) ** 2 + (b.y - a.y) ** 2; if (d < bd) { bd = d; tb = b; } }
       cmd(w, p, { c: 'amove', ids: [a.id], x: tb.x, y: tb.y });
     }
     if (home.length >= Math.max(3, needArmy >> 1)) cmd(w, p, { c: 'amove', ids: home.map(a => a.id), x: etc.x, y: etc.y });
-    if (away === 0 && army.length < 3) { ai.mode = 0; ai.next = t + 45; }
+    if (away.length === 0 && fighters.length < 3) { ai.mode = 0; ai.next = t + 45; }
   }
 }
 
@@ -779,10 +1048,10 @@ function step(w) {
 function snapshot(w) {
   const e = [];
   for (const x of w.ents.values()) {
-    if (x.u) e.push([x.id, UK.indexOf(x.k), x.o, Math.round(x.x), Math.round(x.y), Math.ceil(x.hp), x.act, Math.round(x.face * 100), (x.ct | 0) + (x.carry >= 1 ? 3 : 0), x.gar | 0]);
-    else e.push([x.id, 10 + BK.indexOf(x.k), x.o, x.tx, x.ty, Math.ceil(x.hp), x.done ? 100 : Math.min(99, Math.floor(x.prog * 100)), x.q.map(k => UK.indexOf(k)), Math.round(x.qt * 10) / 10, x.rx | 0, x.ry | 0, Math.ceil(x.food || 0), x.gar ? x.gar.length : 0]);
+    if (x.u) e.push([x.id, UK.indexOf(x.k), x.o, Math.round(x.x), Math.round(x.y), Math.ceil(x.hp), x.act, Math.round(x.face * 100), (x.ct | 0) + (x.carry >= 1 ? 3 : 0), x.gar | 0, x.k === 'monk' ? x.faith | 0 : 100]);
+    else e.push([x.id, 10 + BK.indexOf(x.k), x.o, x.tx, x.ty, Math.ceil(x.hp), x.done ? 100 : Math.min(99, Math.floor(x.prog * 100)), x.q.map(k => TECH[k] ? 100 + TECH[k].i : UK.indexOf(k)), Math.round(x.qt * 10) / 10, x.rx | 0, x.ry | 0, Math.ceil(x.food || 0), x.gar ? x.gar.length : 0]);
   }
-  return { k: w.tick, pl: w.players.map(p => [p.res[0] | 0, p.res[1] | 0, p.res[2] | 0, p.pop, p.cap, p.kills, p.lost, p.razed, p.bell | 0]), e, win: w.winner };
+  return { k: w.tick, pl: w.players.map(p => [p.res[0] | 0, p.res[1] | 0, p.res[2] | 0, p.pop, p.cap, p.kills, p.lost, p.razed, p.bell | 0, p.tech, p.age]), e, win: w.winner };
 }
 function applySnapshot(m, s, alpha) {
   const seen = new Set(); m.occ.fill(0);
@@ -791,19 +1060,21 @@ function applySnapshot(m, s, alpha) {
     if (a[1] < 10) {
       if (!e) { e = { id, k: UK[a[1]], o: a[2], u: 1, x: a[3], y: a[4], px: a[3], py: a[4] }; m.ents.set(id, e); }
       else { e.px += (e.x - e.px) * alpha; e.py += (e.y - e.py) * alpha; e.x = a[3]; e.y = a[4]; }
-      e.hp = a[5]; e.act = a[6]; e.face = a[7] / 100; e.carry = a[8] >= 3 ? 1 : 0; e.ct = a[8] % 3; e.gar = a[9] || 0;
+      e.o = a[2]; e.hp = a[5]; e.act = a[6]; e.face = a[7] / 100; e.carry = a[8] >= 3 ? 1 : 0; e.ct = a[8] % 3; e.gar = a[9] || 0; e.faith = a[10] == null ? 100 : a[10];
     } else {
       const k = BK[a[1] - 10], d = BD[k];
       if (!e) { e = { id, k, o: a[2], u: 0, tx: a[3], ty: a[4], x: (a[3] + d.w / 2) * TS, y: (a[4] + d.h / 2) * TS }; e.px = e.x; e.py = e.y; m.ents.set(id, e); }
-      e.hp = a[5]; e.prog = a[6] / 100; e.done = a[6] >= 100; e.q = a[7].map(i => UK[i]); e.qt = a[8]; e.rx = a[9]; e.ry = a[10]; e.food = a[11] || 0; e.garN = a[12] || 0;
+      e.hp = a[5]; e.prog = a[6] / 100; e.done = a[6] >= 100; e.q = a[7].map(i => i >= 100 ? TK[i - 100] : UK[i]); e.qt = a[8]; e.rx = a[9]; e.ry = a[10]; e.food = a[11] || 0; e.garN = a[12] || 0;
       for (let y = e.tx >= 0 ? e.ty : 0; y < e.ty + d.h; y++) for (let x = e.tx; x < e.tx + d.w; x++) m.occ[y * MW + x] = id;
     }
   }
   for (const id of Array.from(m.ents.keys())) if (!seen.has(id)) m.ents.delete(id);
-  s.pl.forEach((a, i) => { const P = m.players[i]; P.res = [a[0], a[1], a[2]]; P.pop = a[3]; P.cap = a[4]; P.kills = a[5]; P.lost = a[6]; P.razed = a[7]; P.bell = a[8] || 0; });
+  s.pl.forEach((a, i) => { const P = m.players[i]; P.res = [a[0], a[1], a[2]]; P.pop = a[3]; P.cap = a[4]; P.kills = a[5]; P.lost = a[6]; P.razed = a[7]; P.bell = a[8] || 0; P.age = a[10] || 0; if ((a[9] | 0) !== P.tech) { P.tech = a[9] | 0; P.st = calcStats(P.tech); } });
   m.tick = s.k; m.winner = s.win;
 }
 
-const Sim = { TS, MW, MH, TPS, DT, MAXPOP, GRASS, TREE, GOLD, BERRY, WATER, RES_OF, UD, BD, UK, BK, RNAME, FARM_FOOD, RESEED, GAR, TC_ARROWS, create, mirror, genMap, step, cmd, canPlace, snapshot, applySnapshot, rng32 };
+const Sim = { TS, MW, MH, TPS, DT, MAXPOP, GRASS, TREE, GOLD, BERRY, WATER, RES_OF, UD, BD, UK, BK, RNAME, FARM_FOOD, RESEED, GAR, TC_ARROWS, TECH, TK, AGES, MAPS, MAPN, FAITH_T, CASTLE_REQ,
+  create, mirror, genMap, mapStyle, step, cmd, canPlace, snapshot, applySnapshot, rng32, has, calcStats, techBlock, castleNeeds,
+  ust: (w, e) => w.players[e.o].st.u[e.k], bst: (w, e) => w.players[e.o].st.b[e.k], _addUnit: addUnit, _addBld: addBld };
 if (typeof module !== 'undefined' && module.exports) module.exports = Sim; else root.Sim = Sim;
 })(typeof window !== 'undefined' ? window : globalThis);
