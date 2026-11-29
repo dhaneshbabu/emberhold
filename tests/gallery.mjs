@@ -15,7 +15,12 @@ export default async ({ page, shot, sleep, url, log }) => {
     const at = (u, v) => { const A = u / (s * .7071), B = v / (s * .3536); return [X + (A + B) / 2, Y + (B - A) / 2]; };
     let nid = 90000;
     const add = (k, o, u, v, props) => { const [x, y] = at(u, v); const e = Object.assign({ id: nid++, k, o, u: 1, x, y, px: x, py: y, hp: Sim.UD[k].hp, st: 'idle', act: 0, face: Math.PI / 4, carry: 0, ct: 0, gar: 0 }, props || {}); W.ents.set(e.id, e); return e; };
-    const rows = which === 'vils'
+    if (which === 'b2') { const P = W.players[0]; P.tech = (1 << 11) | (1 << 12) | (1 << 13) | 1; P.age = 1; P.st = Sim.calcStats(P.tech); }
+    const rows = which === 'b2'
+      ? [[['monk', {}], ['monk', { act: 1 }], ['monk', { act: 7 }], ['monk', { act: 8 }], ['monk', { o: 1 }], ['monk', { o: 1, act: 8, face: Math.PI * .75 }]],
+         [['spear', {}], ['spear', { act: 1 }], ['spear', { act: 2 }], ['sword', {}], ['sword', { act: 1 }], ['sword', { act: 2 }]],
+         [['archer', {}], ['archer', { act: 1 }], ['archer', { act: 2 }], ['archer', { act: 2, face: -Math.PI / 4 }], ['spear', { o: 1 }], ['sword', { o: 1 }]]]
+      : which === 'vils'
       ? [[['vil', {}], ['vil', {}], ['vil', {}], ['vil', {}], ['vil', {}], ['vil', {}], ['vil', {}], ['vil', {}]],
          [['vil', { act: 1 }], ['vil', { act: 1, carry: 1, ct: 1 }], ['vil', { act: 1, carry: 1, ct: 2 }], ['vil', { act: 1, carry: 1, ct: 0 }], ['vil', { act: 3, ct: 1 }], ['vil', { act: 3, ct: 2 }], ['vil', { act: 3, ct: 0 }], ['vil', { act: 4 }]],
          [['vil', { act: 4, id: 90900 }], ['vil', { act: 1, face: -Math.PI / 4 }], ['vil', { act: 3, ct: 1, face: Math.PI * .75 }], ['vil', { act: 3, ct: 2, face: -Math.PI / 4 }], ['vil', { act: 4, face: Math.PI * .75 }], ['vil', { act: 1, face: Math.PI * .75 }], ['vil', {}], ['vil', {}]]]

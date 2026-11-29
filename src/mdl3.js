@@ -113,7 +113,7 @@ function coneJag(g, cx, y0, cz, r, h, seg, seed) {
   }
   return g;
 }
-const MATS = ['stone', 'plaster', 'thatch', 'tile', 'slate', 'wood', 'dirt', 'field', 'straw', 'metal', 'dark', 'plain', 'crop', 'decal', 'rock', 'gold', 'leaf', 'bark', 'cloth'];
+const MATS = ['stone', 'plaster', 'thatch', 'tile', 'slate', 'wood', 'dirt', 'field', 'straw', 'metal', 'dark', 'plain', 'crop', 'decal', 'rock', 'gold', 'leaf', 'bark', 'cloth', 'glow'];
 const newSet = () => { const o = {}; for (const k of MATS) o[k] = new GB(); return o; };
 const toParts = G => { const out = []; for (const k of MATS) if (G[k].p.length) out.push({ m: k, geo: G[k].geo() }); return out; };
 
@@ -348,6 +348,91 @@ const BUILD = {
     flag(G, 0, 0, 99, 13, 9, 6);
     return 114;
   },
+  /* Castle Age Town Center: all stone, round corner towers, a gatehouse and a taller keep. */
+  tc2(G) {
+    decal(G, 140);
+    const D = gr(.5);
+    G.stone.box(-46, 0, -46, 46, 4, 46, gr(.74));
+    G.stone.box(-12, 0, 46, 12, 2.2, 51, gr(.78));
+    G.stone.box(-37, 4, -37, 37, 30, 37, WH, 32, 'tb');
+    for (const x of [-37, 37]) for (const z of [-37, 37]) { cyl(G.stone, x, 4, z, 7.6, 6.9, 40, 12, gr(.92)); cyl(G.stone, x, 43.4, z, 8.2, 8.2, 2.6, 12, gr(.74), 32, 'tb'); cyl(G.slate, x, 46, z, 8.8, 0, 15, 12, WH); }
+    G.stone.box(-35, 29, -35, 35, 31.6, 35, gr(.72));
+    G.stone.box(-33, 31.6, -33, 33, 46, 33, gr(.95), 32, 'tb');
+    for (let i = 0; i < 6; i++) { const a = -27.5 + i * 11; for (const [x0, z0, x1, z1] of [[a - 2.4, 33, a + 2.4, 35.6], [33, a - 2.4, 35.6, a + 2.4]]) G.stone.box(x0, 31.6, z0, x1, 35.4, z1, gr(.86)); }
+    froof(G.tile, 0, 0, 36, 36, 45.6, 16, 16, 58);
+    G.stone.box(-17, 46, -17, 17, 102, 17, WH, 32, 'b');
+    G.stone.box(-19, 99.6, -19, 19, 103, 19, gr(.76));
+    for (let i = 0; i < 4; i++) { const a = -13.5 + i * 9; G.stone.box(a - 2.2, 103, 15.6, a + 2.2, 108, 19, gr(.9)); G.stone.box(15.6, 103, a - 2.2, 19, 108, a + 2.2, gr(.9)); G.stone.box(a - 2.2, 103, -19, a + 2.2, 108, -15.6, gr(.9)); G.stone.box(-19, 103, a - 2.2, -15.6, 108, a + 2.2, gr(.9)); }
+    hip(G.slate, 0, 0, 30, 30, 108, 24, 1.6);
+    flag(G, 0, 0, 132, 18, 15, 9);
+    win(G, 'z', 17, 0, 84, 5, 10); win(G, 'x', 17, 0, 84, 5, 10); win(G, 'z', 17, 0, 62, 4, 7); win(G, 'x', 17, 0, 62, 4, 7);
+    for (const y of [12, 20]) for (const a of [-26, -16, 16, 26]) { G.dark.box(a - .8, y, 36.9, a + .8, y + 5, 37.4, WH); G.dark.box(36.9, y, a - .8, 37.4, y + 5, a + .8, WH); }
+    G.stone.box(-12.5, 4, 37, 12.5, 32, 43, gr(.95));
+    for (const a of [-10, -3.5, 3, 9.5]) G.stone.box(a - 1.6, 32, 40, a + 1.6, 35.6, 43, gr(.88));
+    door(G, 'z', 43, 0, 4, 11, 16);
+    banner(G, 'z', 37, -24, 28, 8, 16); banner(G, 'z', 37, 24, 28, 8, 16); banner(G, 'x', 37, -14, 28, 8, 16); banner(G, 'x', 37, 14, 28, 8, 16);
+    for (const [x, z] of [[44, 42], [40.6, 44.6]]) cyl(G.wood, x, 4, z, 2.3, 2.3, 5, 8, gr(.7), 16, 't', gr(.9));
+    return 150;
+  },
+  /* Blacksmith: a timber workshop with a big chimney, an open forge shed, anvil, quench barrel and a rack of shields. */
+  smith(G) {
+    decal(G, 128);
+    const D = gr(.5);
+    G.stone.box(-42, 0, -42, 42, 3, 24, gr(.76));
+    G.stone.box(-38, 3, -40, 38, 13, -6, WH, 32, 'tb');
+    G.plaster.box(-38, 13, -40, 38, 27, -6, WH, 32, 'tb');
+    for (const x of [-38, -13, 13, 38]) for (const z of [-40, -6]) G.wood.box(x - 1.3, 13, z - 1.3, x + 1.3, 27.2, z + 1.3, D);
+    G.wood.box(-39.2, 12.4, -7.2, 39.2, 14, -4.8, D); G.wood.box(36.8, 12.4, -41.2, 39.2, 14, -4.8, D);
+    gable(G.tile, G.plaster, 0, -23, 76, 34, 27.4, 15, 4, 'x');
+    win(G, 'x', 38, -23, 20, 6, 6, true); win(G, 'z', -6, 30, 20, 6, 6, true);
+    // forge shed under a lean-to
+    for (const x of [-36, -10, 16]) G.wood.box(x - 1.4, 3, 18, x + 1.4, 19.4, 20.8, D);
+    G.wood.box(-38, 17.8, 17.6, 18, 19.8, 21.2, D);
+    G.tile.poly([[-40, 19.2, 24], [20, 19.2, 24], [20, 27.6, -5.4], [-40, 27.6, -5.4]], WH);
+    G.wood.poly([[20, 19.2, 24], [-40, 19.2, 24], [-40, 18.2, 24], [20, 18.2, 24]], D);
+    G.wood.poly([[20, 18.2, 24], [20, 27, -5.4], [20, 27.6, -5.4], [20, 19.2, 24]], D);
+    G.stone.box(-32, 3, -6, -14, 11, 8, gr(.82)); G.glow.box(-30, 11, -4, -16, 11.8, 6, WH);
+    blob(G.glow, -23, 12, 1, 4, 1.2, 3, 1, WH, .3, 4);
+    G.stone.box(-33, 15, -6, -13, 17, 9, gr(.7)); G.stone.box(-28, 17, -6, -18, 22, 4, gr(.8));
+    G.stone.box(-28, 3, -12, -18, 60, -4, gr(.9)); G.stone.box(-29, 58, -13, -17, 61, -3, gr(.7)); G.dark.box(-26.5, 60.6, -10.5, -19.5, 61.3, -5.5, WH);
+    // anvil on a stump, quench barrel, coal heap
+    cyl(G.wood, 2, 3, 10, 3.6, 3.3, 6, 10, gr(.72), 16, 't', lin(0xc9a26b));
+    G.metal.box(-1.8, 9, 8.4, 6.2, 11, 11.6, gr(.42)); G.metal.box(.4, 7.6, 9, 4, 9, 11, gr(.36)); G.metal.box(-5, 9.6, 9.2, -1.8, 10.6, 10.8, gr(.42));
+    cyl(G.wood, 12, 3, 12, 3.8, 3.4, 7.6, 10, gr(.62), 16, 't'); cyl(G.plain, 12, 10.4, 12, 3.1, 3.1, .25, 10, lin(0x3d6f8a), 16, 't');
+    blob(G.plain, -36, 3, 13, 4.6, 2.8, 4, 1, gr(.16), .35, 6);
+    // shields and spears on the workshop wall
+    for (let i = 0; i < 2; i++) { const sh = new GB(); cyl(sh, 0, 0, 0, 3.1, 3.1, .6, 12, gr(.55), 32, 'tb', WH); blob(sh, 0, .6, 0, .8, .4, .8, 1, gr(.6)); G.cloth.append(sh, T(26 + i * 8, 16, -5.6).multiply(_m.makeRotationX(Math.PI / 2))); }
+    for (let i = 0; i < 3; i++) { const sp = new GB(); cyl(sp, 0, 0, 0, .3, .3, 15, 5, lin(0x6b4a2b)); cyl(sp, 0, 15, 0, .7, 0, 2.6, 5, gr(1.2)); G.metal.append(sp, T(23 + i * 6, 3, -4.6).multiply(_m.makeRotationX(-.12))); }
+    return 62;
+  },
+  /* Monastery: a stone church with an apse and bell tower, and a walled herb garden with a well. */
+  monastery(G) {
+    decal(G, 134);
+    const D = gr(.5);
+    G.stone.box(-44, 0, -42, 30, 3, 8, gr(.74));
+    G.stone.box(-36, 3, -30, 18, 32, 4, WH, 32, 'tb');
+    gable(G.slate, G.stone, -9, -13, 54, 34, 32, 18, 3, 'x');
+    cyl(G.stone, -36, 3, -13, 12.5, 12.5, 25, 14, WH); cyl(G.slate, -36, 27.6, -13, 14.2, 0, 12, 14, WH, 32, 'b', gr(.5));
+    for (const x of [-30, -17, -4, 9]) { G.stone.box(x - 1.8, 3, 4, x + 1.8, 21, 7.4, gr(.84)); G.stone.box(x - 1.8, 21, 4, x + 1.8, 23, 5.6, gr(.78)); }
+    for (const x of [-23.5, -10.5, 2.5]) { G.dark.box(x - 1.9, 12, 3.8, x + 1.9, 25, 4.4, WH); G.dark.box(x - 1.2, 25, 3.8, x + 1.2, 26.4, 4.4, WH); }
+    door(G, 'x', 18, -13, 3, 9, 14);
+    { const rw = new GB(); cyl(rw, 0, 0, 0, 3.4, 3.4, .6, 14, WH, 32, 't'); G.dark.append(rw, T(18.3, 24.5, -13).multiply(_m.makeRotationZ(-Math.PI / 2))); const rr = new GB(); cyl(rr, 0, 0, 0, 4.4, 4.4, .5, 14, gr(.8), 32, 't'); G.stone.append(rr, T(18.1, 24.5, -13).multiply(_m.makeRotationZ(-Math.PI / 2))); }
+    banner(G, 'x', 18, -24, 25, 5, 10); banner(G, 'x', 18, -2, 25, 5, 10);
+    // bell tower
+    G.stone.box(21, 3, -41, 37, 66, -25, WH, 32, 'tb');
+    for (const y of [24, 38]) { G.dark.box(28.2, y, -25.2, 29.8, y + 6, -24.6, WH); G.dark.box(36.8, y, -33.8, 37.4, y + 6, -32.2, WH); }
+    G.dark.box(24.5, 50, -25.3, 33.5, 61, -24.6, WH); G.dark.box(36.9, 50, -37.5, 37.5, 61, -28.5, WH);
+    blob(G.gold, 29, 54.5, -33, 2.8, 3.2, 2.8, 1, WH); cyl(G.gold, 29, 51, -33, 3.2, 3.6, 1, 10, WH);
+    G.stone.box(20, 64, -42, 38, 67, -24, gr(.76));
+    hip(G.slate, 29, -33, 18, 18, 67, 22, 1.4);
+    cyl(G.gold, 29, 89, -33, .6, .35, 5, 6, WH); blob(G.gold, 29, 94.5, -33, 1.1, 1.1, 1.1, 0, WH);
+    // walled garden with herb beds and a well
+    for (const [x0, z0, x1, z1] of [[-40, 10, -37.6, 42], [-40, 39.6, -8, 42], [4, 39.6, 22, 42], [19.6, 10, 22, 42]]) G.stone.box(x0, 0, z0, x1, 5, z1, gr(.86));
+    for (const [x0, x1] of [[-34, -14], [-6, 14]]) { G.dirt.box(x0, 0, 16, x1, 1.3, 24, gr(.62)); for (let i = 0; i < 5; i++) blob(G.leaf, x0 + 2 + i * (x1 - x0 - 4) / 4, 2, 20, 1.6, 1.4, 1.8, 0, WH, .2, i); }
+    cyl(G.stone, -24, 0, 33, 4, 4, 4.4, 12, gr(.84), 16, 't'); cyl(G.dark, -24, 4.3, 33, 3, 3, .2, 12, WH, 16, 't');
+    G.wood.box(-28.6, 4, 32.4, -27.6, 12.5, 33.6, D); G.wood.box(-20.4, 4, 32.4, -19.4, 12.5, 33.6, D); G.wood.box(-29, 12, 32.2, -19, 13, 33.8, D);
+    return 95;
+  },
   farm(G) {
     G.field.poly([[-31, .3, 31], [31, .3, 31], [31, .3, -31], [-31, .3, -31]], WH, 64, [.5, .5]);
     G.dirt.box(-32, 0, 30, 32, 1.1, 32, gr(.8)); G.dirt.box(30, 0, -32, 32, 1.1, 32, gr(.8)); G.dirt.box(-32, 0, -32, 32, 1.1, -30, gr(.8)); G.dirt.box(-32, 0, -32, -30, 1.1, 32, gr(.8));
@@ -381,7 +466,7 @@ function building(k) {
   return cache[k] = { H, parts: toParts(G) };
 }
 /* Construction: footings and stakes, then a timber frame sized to each building's walls and roof. */
-const FRAME = { house: [0, 0, 44, 36, 23.6, 17, 'x'], tc: [0, 0, 74, 74, 42, 0, 'tc'], barracks: [0, -13, 80, 54, 30, 20, 'x'], range: [0, -24, 82, 34, 26, 15, 'x'], stable: [0, -15, 76, 50, 25, 20, 'x'], store: [0, 0, 40, 30, 20.2, 11, 'x'], tower: [0, 0, 24, 24, 70, 0, 'tower'] };
+const FRAME = { house: [0, 0, 44, 36, 23.6, 17, 'x'], tc: [0, 0, 74, 74, 42, 0, 'tc'], barracks: [0, -13, 80, 54, 30, 20, 'x'], range: [0, -24, 82, 34, 26, 15, 'x'], stable: [0, -15, 76, 50, 25, 20, 'x'], store: [0, 0, 40, 30, 20.2, 11, 'x'], tower: [0, 0, 24, 24, 70, 0, 'tower'], smith: [0, -23, 76, 34, 27.4, 15, 'x'], monastery: [-9, -13, 54, 34, 32, 18, 'x'] };
 const conCache = {};
 function construct(k) {
   if (conCache[k]) return conCache[k];

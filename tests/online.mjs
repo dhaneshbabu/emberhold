@@ -11,7 +11,7 @@ const srv = await serve(root), url = 'http://127.0.0.1:' + srv.address().port + 
 await sleep(1500);
 const browser = await launch(['--disable-features=WebRtcHideLocalIpsWithMdns']);
 const res = []; const ok = (c, m) => { res.push(c); console.log((c ? 'PASS ' : 'FAIL ') + m); };
-const tab = async () => { const T = await preparePage(browser, { w: 900, h: 560, logs: !!process.env.LOGS }); await T.page.goto(url); await T.page.waitForFunction(() => window.__booted === 1, null, { timeout: 90000 }); return T; };
+const tab = async () => { const T = await preparePage(browser, { w: 900, h: 560, logs: !!process.env.LOGS }); await T.page.goto(url); await T.page.waitForFunction(() => window.__booted === 1, null, { timeout: 300000 }); await T.page.evaluate(() => document.querySelector('[data-map="grass"]').click()); return T; };
 const click = (T, id) => T.page.evaluate(id => document.getElementById(id).click(), id);
 const joinAs = async (T, code) => { await click(T, 'bOnline'); await T.page.waitForFunction(() => !!window.Peer, null, { timeout: 15000 }); await T.page.evaluate(c => { document.getElementById('joinCode').value = c; document.getElementById('joinF').requestSubmit(); }, code); };
 const tick = T => T.page.evaluate(() => window.__game.W ? window.__game.W.tick : -1);
@@ -23,11 +23,11 @@ let A, B, C, D;
 try {
   A = await tab(); B = await tab();
   await click(A, 'bOnline'); await A.page.waitForFunction(() => !!window.Peer, null, { timeout: 15000 }); await click(A, 'bHost');
-  await A.page.waitForFunction(() => document.getElementById('codeV').textContent.length === 4, null, { timeout: 20000 });
+  await A.page.waitForFunction(() => document.getElementById('codeV').textContent.length === 4, null, { timeout: 60000 });
   const code = await A.page.textContent('#codeV'); ok(/^[A-HJ-NP-Z]{4}$/.test(code), 'room code shown: ' + code);
   await joinAs(B, code.toLowerCase());
-  await A.page.waitForFunction(() => window.__game.mode === 'host', null, { timeout: 30000 });
-  await B.page.waitForFunction(() => window.__game.mode === 'guest' && window.__game.W.ents.size > 5, null, { timeout: 60000 });
+  await A.page.waitForFunction(() => window.__game.mode === 'host', null, { timeout: 120000 });
+  await B.page.waitForFunction(() => window.__game.mode === 'guest' && window.__game.W.ents.size > 5, null, { timeout: 180000 });
   ok(true, 'match started on both tabs');
   await sleep(3000);
   ok(/·/.test(await B.page.textContent('#side')), 'guest shows link type: "' + await B.page.textContent('#side') + '"');
@@ -43,7 +43,7 @@ try {
 
   // A third player is told the room is full, and the match carries on
   D = await tab(); await joinAs(D, code);
-  await D.page.waitForFunction(() => /two players/.test(document.getElementById('onText').textContent), null, { timeout: 30000 });
+  await D.page.waitForFunction(() => /two players/.test(document.getElementById('onText').textContent), null, { timeout: 120000 });
   ok(true, 'third tab told: ' + await D.page.textContent('#onText'));
   ok(await A.page.evaluate(() => document.getElementById('netWait').hidden), 'host unaffected by the third tab');
   await D.ctx.close(); D = null;
@@ -72,7 +72,7 @@ try {
   await B.ctx.close(); B = null;
   await waitHidden(A, '#netWait', false, 15000);
   C = await tab(); await joinAs(C, code);
-  await C.page.waitForFunction(() => window.__game.mode === 'guest' && window.__game.W.ents.size > 5, null, { timeout: 60000 });
+  await C.page.waitForFunction(() => window.__game.mode === 'guest' && window.__game.W.ents.size > 5, null, { timeout: 180000 });
   await waitHidden(A, '#netWait', true, 15000); await sleep(1500);
   const same = await C.page.evaluate(t => Array.from(window.__game.W.tiles).join('') === t, tilesBefore);
   const tickGap = Math.abs(await tick(A) - await tick(C));

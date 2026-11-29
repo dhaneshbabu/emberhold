@@ -9,7 +9,7 @@ const browser = await launch();
 const A = await preparePage(browser, { w: 1280, h: 800 }), B = await preparePage(browser, { w: 1280, h: 800 });
 const ok = (c, m) => console.log((c ? 'PASS ' : 'FAIL ') + m);
 try {
-  for (const P of [A, B]) { await P.page.goto('http://127.0.0.1:' + port + '/'); await P.page.waitForFunction(() => window.__booted === 1, null, { timeout: 60000 }); }
+  for (const P of [A, B]) { await P.page.goto('http://127.0.0.1:' + port + '/'); await P.page.waitForFunction(() => window.__booted === 1, null, { timeout: 60000 }); await P.page.evaluate(() => document.querySelector('[data-map="grass"]').click()); }
   await A.page.evaluate(() => document.getElementById('bLan').click()); await sleep(500); await B.page.evaluate(() => document.getElementById('bLan').click());
   await A.page.waitForFunction(() => window.__game.mode === 'host', null, { timeout: 15000 });
   await B.page.waitForFunction(() => window.__game.mode === 'guest' && window.__game.W && window.__game.W.ents.size > 0, null, { timeout: 15000 });

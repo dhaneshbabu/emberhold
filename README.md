@@ -1,6 +1,6 @@
 # Emberhold
 
-A small real-time strategy game in the spirit of Age of Empires II. You start with a Town Center and a few villagers. Gather food, wood and gold, raise houses, farms and barracks, train an army and burn down the enemy Town Center before they burn yours.
+A small real-time strategy game in the spirit of Age of Empires II. You start with a Town Center and a few villagers. Gather food, wood and gold, raise houses, farms and barracks, upgrade your soldiers at the Blacksmith, advance to the Castle Age for Monks and stronger troops, and burn down the enemy Town Center before they burn yours.
 
 **Play it here: https://dhaneshbabu.github.io/emberhold/**
 
@@ -8,7 +8,12 @@ It runs in any recent desktop browser. Nothing to install, no account needed. A 
 
 ## Playing
 
-**Against the computer:** pick Easy, Standard or Hard on the main menu. The first attack comes after about 13, 9 or 7 minutes.
+**Pick a map** at the top of the menu: Grassland, Black Forest (narrow roads through dense woods), Lakes, River (cross at the fords) or Random. You start in a random corner every game.
+
+**Against the computer:** pick Easy, Standard or Hard. The first attack comes after about 13, 9 or 7 minutes. Easy keeps things simple. Standard and Hard:
+- advance to the Castle Age and buy upgrades
+- build armies to counter yours and bring Monks
+- raid exposed villagers, pull back from fights they're losing, and ring their own town bell
 
 **Against a friend over the internet:** both open the link above and choose *Online with a room code*. One of you clicks *Host a game* and reads out the 4-letter code. The other types it in and the match starts.
 
@@ -23,6 +28,13 @@ node server/emberhold-server.js
 It needs only Node.js (version 16 or newer) and no other files. It prints an address like `http://192.168.1.20:8080`. Both players open that address and choose *Two players on this network*.
 
 The in-game *How to play* screen lists every control. A few worth knowing: QWER / ASDF / ZXCV press the buttons in the order grid, B rings the town bell (villagers shelter and the Town Center fires more arrows), and G shows the frame rate.
+
+**Castle Age:** research it at the Town Center (500 food, 200 gold) once you have two of Barracks, Archery Range, Stable and Blacksmith. It unlocks:
+- the Monastery
+- the second tier of Blacksmith upgrades
+- the Pikeman, Long Swordsman and Crossbowman upgrades
+
+**Monks** heal wounded units near them. Right-click an enemy unit to convert it; afterwards the monk needs about 40 seconds to recover.
 
 ## How it's built
 
@@ -49,7 +61,9 @@ In online games the host's browser runs the simulation. Ten times a second it se
 ```
 node tools/build.mjs        # writes index.html and server/emberhold-server.js
 node tests/gameplay.cjs     # farms, group movement, town bell, snapshots
+node tests/batch2.cjs       # research, Castle Age, upgrades, monks, snapshots, 600 generated maps
 node tests/ai-timing.cjs    # when the AI launches its first attack on each difficulty
+node tests/ai-behaviour.cjs hard 4 28   # what the AI does over long games: age, research, monks, raids, bells
 ```
 
 The browser tests drive headless Chrome with Playwright, using SwiftShader for WebGL. They expect `three@0.160.0`, `peerjs@1.5.5` and `peer@1.0.2` installed from npm, and the paths at the top of `tools/pw.mjs` point to them:

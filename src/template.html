@@ -99,6 +99,13 @@ body.demo .hud,body.demo #msgs{display:none !important}
 .big{flex:1 1 130px;text-align:left;background:rgba(26,20,14,.92);border:1px solid #5c4a2e;border-left:3px solid var(--gold);border-radius:3px;padding:10px 12px;font-weight:800;font-size:17px}
 .big small{display:block;font-weight:400;font-size:13.5px;color:var(--muted);margin-top:2px;line-height:1.3}
 .big:hover{background:rgba(44,34,22,.95);border-color:var(--gold)}
+.maps{display:flex;gap:6px;flex-wrap:wrap}
+.mapb{background:rgba(26,20,14,.92);border:1px solid #5c4a2e;border-radius:3px;padding:6px 11px;font-weight:700;font-size:14.5px;color:#d8cdb2}
+.mapb:hover{border-color:var(--gold)}
+.mapb.on{border-color:var(--gold);background:rgba(70,54,30,.95);color:var(--vellum);box-shadow:inset 0 -2px 0 var(--gold)}
+#age{color:var(--gold);font-weight:700;letter-spacing:.02em}
+#tip .why{color:#f0a097;margin:4px 0 0}
+.faith .bar i{background:#8fb7ff}
 .plain{background:none;border:1px solid #5c4a2e;border-radius:3px;padding:8px 14px;margin-top:14px}
 .plain:hover{border-color:var(--gold)}
 .note{color:var(--muted);line-height:1.5;max-width:52ch}
@@ -143,6 +150,7 @@ table.stats th{color:var(--muted);font-weight:500;font-size:13px}
   <div class="res" id="rw2" title="Gold"><svg viewBox="0 0 18 18"><path d="M3 12l3-7h6l3 7-2 3H5z" fill="#e8b84a"/><path d="M6 5h6l-1.5 4h-3z" fill="#fbe08a"/></svg><b id="r2">0</b></div>
   <div class="res" id="rwp" title="Population"><svg viewBox="0 0 18 18"><circle cx="9" cy="5.5" r="3.2" fill="#efe4c8"/><path d="M3 16c0-4 2.5-6 6-6s6 2 6 6z" fill="#efe4c8"/></svg><b id="rp">0/0</b></div>
   <span id="clock">0:00</span>
+  <span id="age">Feudal Age</span>
   <span id="side"></span>
   <span id="fps" hidden></span>
   <span class="sp"></span>
@@ -171,6 +179,8 @@ table.stats th{color:var(--muted);font-weight:500;font-size:13px}
     <h1>Emberhold</h1>
     <div id="mMain">
       <p class="lede">Gather, build, raise an army, and burn the enemy Town Center before they burn yours.</p>
+      <h2>Map</h2>
+      <div class="maps" id="maps"><button class="mapb" data-map="random">Random</button><button class="mapb" data-map="grass">Grassland</button><button class="mapb" data-map="forest">Black Forest</button><button class="mapb" data-map="lakes">Lakes</button><button class="mapb" data-map="river">River</button></div>
       <h2>Play against the computer</h2>
       <div class="choices">
         <button class="big" data-diff="easy">Easy<small>Leaves you alone for about 13 minutes, then light raids</small></button>
@@ -206,6 +216,9 @@ table.stats th{color:var(--muted);font-weight:500;font-size:13px}
         <li><b>B</b> rings the town bell: villagers shelter in the Town Center and houses, and each one inside the Town Center adds an arrow. Press <b>B</b> again for all clear. <b>Option + right-click</b> a house or the Town Center shelters the selected villagers there.</li>
         <li>Units ordered to move together march at the pace of the slowest. Farms hold 300 food, then reseed for 40 wood.</li>
         <li>Spearmen beat Knights, Knights beat Archers and Swordsmen, Archers beat infantry, Swordsmen wreck buildings.</li>
+        <li><b>Blacksmith</b> upgrades attack and armour. Advance to the <b>Castle Age</b> at the Town Center once you have two of Barracks, Archery Range, Stable and Blacksmith: it unlocks the Monastery, stronger Blacksmith upgrades, Pikemen, Long Swordsmen and Crossbowmen.</li>
+        <li><b>Monks</b> heal wounded units near them. Right-click an enemy unit to convert it; afterwards the monk needs about 40 seconds to recover. Buildings and other monks can't be converted.</li>
+        <li><b>Maps:</b> Grassland, Black Forest (narrow roads through the woods), Lakes, and River (cross at the fords). Each game starts you in a random corner. Online, the host's map is used.</li>
         <li>You win when the enemy Town Center falls.</li>
         <li><b>Online:</b> one player hosts and reads out the 4-letter code, the other joins with it. If either connection drops, the game pauses for up to 90 seconds while it reconnects. A friend who closed the tab can open the game again and type the same code.</li>
       </ul>

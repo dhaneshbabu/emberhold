@@ -120,7 +120,7 @@ function tryGen(seed, style) {
   if (style === 'forest') {
     // Black Forest: woods everywhere but the towns, some glades, and roads that wind from each town to the middle
     for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) set(x, y, TREE, 8.4);
-    for (let i = 0; i < 34; i++) disc(2 + r() * 60, 2 + r() * 60, 1.2 + r() * 2.2, GRASS);
+    for (let i = 0; i < 46; i++) disc(2 + r() * 60, 2 + r() * 60, 1.4 + r() * 2.5, GRASS);
     const ac = Math.atan2(CY - BY, CX - BX), roads = 2 + (r() < .55 ? 1 : 0), stops = [];
     for (let k = 0; k < roads; k++) {
       const off = (k - (roads - 1) / 2) * 1.05; let h = ac + off, x = BX + Math.cos(h) * 6, y = BY + Math.sin(h) * 6;

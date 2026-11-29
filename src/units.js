@@ -112,6 +112,8 @@ function parts() {
   add('nasal', 'metal', 1, g => { cyl(g, 0, 2.15, 0, 1.78, 0, 2.55, 12, WH); cyl(g, 0, 1.85, 0, 1.82, 1.8, .45, 12, gr(.82), 32, ''); g.box(1.62, .85, -.14, 1.9, 2.25, .14, gr(.9)); });
   add('mailCoif', 'mail', 1, g => { blob(g, -.1, 1.82, 0, 1.76, 2.02, 1.68, 1, WH, 0, 0, d => d[0] < .5 || d[1] > .62); loft(g, [{ y: .55, hx: 1.2, hz: 1.32 }, { y: -.6, hx: 1.52, hz: 2.15 }, { y: -1.6, hx: 1.6, hz: 2.45 }], 12, WH); });
   add('knightHelm', 'metal', 1, g => { blob(g, 0, 1.98, 0, 1.84, 2.1, 1.74, 1, WH, 0, 0, d => d[0] < .4 || d[1] > .45); g.box(.4, .55, 1.2, 1.5, 1.7, 1.55, gr(.88)); g.box(.4, .55, -1.55, 1.5, 1.7, -1.2, gr(.88)); g.box(-.6, 3.6, -.16, 1.2, 4.15, .16, gr(1.1)); g.box(1.55, 2.2, -1.1, 1.85, 2.45, 1.1, gr(.8)); });
+  add('tonsure', 'plain', 1, g => blob(g, -.2, 1.86, 0, 1.6, 1.4, 1.52, 1, WH, .12, 7, d => d[1] < .42 && d[1] > -.32 && d[0] < .42));
+  add('cowl', 'plain', 1, g => { loft(g, girth([{ y: 6.05, hx: .78, hz: .84 }, { y: 5.55, hx: 1.3, hz: 1.86 }, { y: 4.85, hx: 1.52, hz: 2.36 }, { y: 4.2, hx: 1.42, hz: 2.2, c: gr(.78) }]), 14, WH); blob(g, -1.25, 5.6, 0, .8, .95, 1.2, 1, gr(.86), .1, 3); });
   add('plume', 'plain', 1, g => { const t = new GB(); blob(t, 0, 0, 0, .75, 1.9, .5, 1, WH, .2, 3); along(g, t, TT(-.9, 4.7, 0).multiply(RZ(.55))); });
   // gear (item space: grip at the origin, pointing +x)
   add('shieldR', 'plain', 1, g => { const t = new GB(); cyl(t, 0, 0, 0, 3.6, 3.6, .55, 16, gr(.5), 32, 'tb', WH); blob(t, 0, .75, 0, .9, .45, .9, 1, gr(.6)); cyl(t, 0, .5, 0, 3.7, 3.6, .12, 16, gr(.45)); along(g, t, RX(-Math.PI / 2)); });
@@ -125,6 +127,18 @@ function parts() {
   });
   add('arrowN', 'plain', 1, g => { cyl(g, 0, 0, 0, .18, .18, 9, 4, lin(0x8a6a40)); cyl(g, 0, 9, 0, .45, 0, 1.4, 4, gr(.7)); g.box(-.6, .2, -.05, .6, 2.0, .05, lin(0xe8e0cc)); });
   add('quiver', 'plain', 1, g => { cyl(g, 0, 0, 0, 1.1, 1.2, 6.6, 7, lin(0x6b4423), 32, 'b'); for (let i = 0; i < 5; i++) g.box(-.7 + (i % 3) * .6, 6.6, -.5 + (i >> 1) * .45, -.35 + (i % 3) * .6, 8.2, -.25 + (i >> 1) * .45, lin(0xe8e0cc)); });
+  add('pike', 'metal', 1, g => { const t = new GB(); cyl(t, 0, -12, 0, .3, .3, 36, 5, lin(0x6e4c2c)); cyl(t, 0, 24, 0, .75, 0, 5.2, 5, gr(1.15)); cyl(t, 0, 23.4, 0, .5, .5, .8, 5, gr(.6)); along(g, t, RZ(-Math.PI / 2)); });
+  add('longsword', 'metal', 1, g => { const t = new GB(); cyl(t, 0, -2.6, 0, .34, .34, 3, 5, lin(0x3b2a1c)); t.box(-.26, .3, -2.0, .26, .82, 2.0, gr(.75)); t.box(-.46, .82, -.13, .46, 12.6, .13, gr(1.3)); blob(t, 0, -2.9, 0, .55, .55, .55, 0, gr(.8)); along(g, t, RZ(-Math.PI / 2)); });
+  add('xbow', 'plain', 1, g => {
+    g.box(-5.2, -.55, -.42, 4.4, .45, .42, lin(0x6b4423)); g.box(-6.4, -1.6, -.5, -4.6, .3, .5, lin(0x5a381c)); g.box(-1.4, -1.2, -.2, -.4, -.5, .2, gr(.35));
+    for (const s2 of [-1, 1]) { const b = new GB(); b.box(-.25, -.25, 0, .25, .25, 4.6, gr(.55)); along(g, b, TT(4.0, 0, 0).multiply(RY(s2 > 0 ? -.32 : Math.PI + .32))); }
+    g.box(1.2, .38, -3.9, 1.35, .52, 3.9, gr(1.1)); g.box(-1.6, .45, -.08, 4.6, .65, .08, lin(0xd8d0bc));
+  });
+  add('staff', 'plain', 1, g => {
+    const t = new GB(), wd = lin(0x7a5532); cyl(t, 0, -10, 0, .36, .32, 25, 6, wd);
+    for (let i = 0; i < 6; i++) { const a0 = i / 6 * Math.PI * 1.1, a1 = (i + 1) / 6 * Math.PI * 1.1, r = 1.7, p0 = [r - r * Math.cos(a0), 15 + r * Math.sin(a0)], p1 = [r - r * Math.cos(a1), 15 + r * Math.sin(a1)], L2 = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]), b = new GB(); b.box(-.32, -L2 / 2 - .05, -.32, .32, L2 / 2 + .05, .32, wd); along(t, b, TT((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2, 0).multiply(RZ(-Math.atan2(p1[0] - p0[0], p1[1] - p0[1])))); }
+    along(g, t, RZ(-Math.PI / 2));
+  });
   add('axe', 'metal', 1, g => { const t = new GB(); cyl(t, 0, -1.5, 0, .3, .3, 10.5, 5, lin(0x6e4c2c)); along(g, t, RZ(-Math.PI / 2)); g.box(7.2, -2.8, -.26, 9.3, .35, .26, gr(1.1)); });
   add('pick', 'metal', 1, g => { const t = new GB(); cyl(t, 0, -1.5, 0, .3, .3, 10.5, 5, lin(0x6e4c2c)); along(g, t, RZ(-Math.PI / 2)); g.box(8.2, -3.5, -.32, 9.2, 3.5, .32, gr(1)); });
   add('hammer', 'metal', 1, g => { const t = new GB(); cyl(t, 0, -1, 0, .3, .3, 8.4, 5, lin(0x6e4c2c)); along(g, t, RZ(-Math.PI / 2)); g.box(6.4, -1.2, -1.1, 9.4, 1.2, 1.1, gr(.85)); });
@@ -187,7 +201,7 @@ const DRESS = cols([0xcfc09b, 0x7e4c30, 0x5f6a3d, 0x7a756b, 0x8f4b37, 0x9d7b3e, 
 const APRON = cols([0xe2d8bd, 0xcdbf9d, 0xd8cfb4]);
 const FELT = cols([0x5a4430, 0x6b6a58, 0x4c5a3a, 0x7a5236]), KERCH = cols([0xd9cfb3, 0xa8813e, 0x7d4a2e, 0x8a8a78]), HOODC = cols([0x5b4532, 0x55603c, 0x6f6a5e, 0x7d5a3a]);
 const C = { straw: col(0xd6bb76), coif: col(0xd9cfb6), shoe: col(0x3a2a1d), leather: col(0x5e3e24), metal: col(0xd2d7dd), mail: col(0xb4b9c0), gambeson: col(0xb59a6a), quilt: col(0x9d8456), archer: col(0x5c6a3c), archerLeg: col(0x4f4636), hose: col(0x5d5244), white: col(1, 1, 1), sackW: col(0xcdb38a), sackG: col(0xe8c25a) };
-const COAT = cols([0x6b3f22, 0x8a4f26, 0x2e241d, 0xbdb5a8, 0xa08250]), MANE = cols([0x221812, 0x5a2e14, 0x151110, 0xd8d2c8, 0x4a3a22]);
+const COAT = cols([0x6b3f22, 0x8a4f26, 0x2e241d, 0xbdb5a8, 0xa08250]), MANE = cols([0x221812, 0x5a2e14, 0x151110, 0xd8d2c8, 0x4a3a22]), ROBE = cols([0x6e4a2a, 0x5c4630, 0x7b5b36, 0x6a5a48]);
 function lookFor(e) {
   const r = Sim.rng32(Math.imul(e.id + 7, 2654435761) ^ (e.o * 977)), pick = a => a[(r() * a.length) | 0];
   const L = { f: false, skin: pick(SKIN), hairC: pick(HAIR), hair: 'hairShort', beard: false, hat: null, hatC: C.white, scale: 1.05, sleeveSkin: false };
@@ -197,7 +211,8 @@ function lookFor(e) {
     else { L.tunic = pick(TUNIC); L.leg = pick(TROUSER); L.hair = pick(['hairShort', 'hairShort', null]); L.beard = r() < .45; L.hat = pick([null, 'strawHat', 'feltCap', 'hood', 'coif', null, 'feltCap']); L.sleeveSkin = r() < .3; }
     L.hatC = L.hat === 'strawHat' ? C.straw : L.hat === 'coif' ? C.coif : L.hat === 'kerchief' ? pick(KERCH) : L.hat === 'hood' ? pick(HOODC) : pick(FELT);
     if (L.hairC === HAIR[7] && r() < .6) L.hairC = HAIR[1];
-  } else { L.beard = r() < .5; L.hair = 'hairShort'; }
+  } else if (e.k === 'monk') { L.dress = pick(ROBE); L.hair = 'tonsure'; L.beard = r() < .45; if (L.hairC === HAIR[5]) L.hairC = HAIR[1]; L.scale = 1.03; }
+  else { L.beard = r() < .5; L.hair = 'hairShort'; }
   return L;
 }
 
@@ -250,6 +265,7 @@ function emitHuman(ps, root, L, c, fade) {
   put(c.mail ? 'chestMail' : (L.f ? 'chestF' : 'chestM'), Cm, c.chest);
   if (c.surcoat) put('surcoat', Cm, c.surcoat);
   if (c.cape) put('cape', Cm, c.cape);
+  if (c.cowl) put('cowl', Cm, c.cowl);
   if (c.quiver) { A.copy(Cm); tr(A, -1.5, 1.2, -.9); rx(A, -.35); rz(A, -.25); put('quiver', A); }
   if (P.back) { A.copy(Cm); tr(A, P.back.x, P.back.y, P.back.z); if (P.back.r) rz(A, P.back.r); put(P.back.k, A, P.back.c); }
   Hm.copy(Cm); tr(Hm, 0, NECK_Y, 0); put('neck', Hm, L.skin);
@@ -306,14 +322,16 @@ function emitHorse(ps, root, coat, mane, pc, gait, ph, t, id, fade) {
 
 /* ---------- units ---------- */
 const TEAMDIM = [new THREE.Color(), new THREE.Color()];
-const CL = { leg: null, shin: null, chest: null, sleeve: null, fore: null, glove: null, skirt: null, skirtMail: false, belt: null, surcoat: null, cape: null, helm: null, helmC: null, coif: false, plume: null, shield: null, shieldC: null, mail: false, quiver: false };
+const CL = { leg: null, shin: null, chest: null, sleeve: null, fore: null, glove: null, skirt: null, skirtMail: false, belt: null, surcoat: null, cape: null, cowl: null, helm: null, helmC: null, coif: false, plume: null, shield: null, shieldC: null, mail: false, quiver: false };
 function clothes() { for (const k in CL) CL[k] = null; CL.skirtMail = CL.coif = CL.mail = CL.quiver = false; return CL; }
 const hand = (k, rot, roll) => ({ k, rot, roll }), handUp = (k, up, yaw, dx, dy, dz) => ({ k, up, yaw, dx, dy, dz });
 const H_SPEAR_UP = handUp('spear', Math.PI / 2, 0, 0, -3.4, 0), H_SPEAR_FWD = handUp('spear', -.08, 0, -6, 0, 0), H_SPEAR_SH = handUp('spear', .55, 0, -4, -2, 0);
+const H_PIKE_UP = handUp('pike', Math.PI / 2, 0, 0, -3.4, 0), H_PIKE_SH = handUp('pike', .62, 0, -6, -2, 0), H_STAFF = handUp('staff', Math.PI / 2, 0, 0, -2.6, 0);
+const UPB = { spear: 11, sword: 12, archer: 13 };   // tech bits of the unit-line upgrades (Pikeman, Long Swordsman, Crossbowman)
 /* Draw one unit. s: render state { t, walk, look }; dead: { fall, fade } or null; ctx: { farm, pc } */
 function draw(ps, e, x, z, rot, s, dead, ctx) {
   const k = e.k, act = dead ? 0 : (e.act || 0), moving = act === 1, t = s.t, id = e.id || 0, pc = ctx.pc, fade = dead ? dead.fade : 1;
-  const L = s.look || (s.look = lookFor(e));
+  const L = s.look || (s.look = lookFor(e)), upg = UPB[k] != null && ((ctx.up || 0) >> UPB[k] & 1) === 1;
   rest(); const c = clothes();
   const root = ROOT.makeTranslation(x, .3, z); ry(root, rot);
   if (dead) { const back = id & 1, a = dead.fall * Math.PI / 2 * (back ? 1 : -1); tr(root, 0, dead.fall * 1.25, 0); rz(root, a); }
@@ -333,7 +351,7 @@ function draw(ps, e, x, z, rot, s, dead, ctx) {
     else emitHuman(ps, saddle, L, c, fade);
     return;
   }
-  if (moving) walk(s.walk, .52, .42); else idle(t, id);
+  if (moving) walk(s.walk, k === 'monk' ? .4 : .52, k === 'monk' ? .2 : .42); else idle(t, id);
   if (k === 'vil') {
     if (L.f) { c.chest = L.dress; c.sleeve = L.dress; } else { c.leg = L.leg; c.chest = L.tunic; c.sleeve = L.tunic; c.skirt = L.tunic; c.fore = L.sleeveSkin ? L.skin : null; }
     c.belt = pc; c.cape = TEAMDIM[e.o];
@@ -363,19 +381,38 @@ function draw(ps, e, x, z, rot, s, dead, ctx) {
     }
   } else if (k === 'spear') {
     c.leg = C.hose; c.shin = C.leather; c.chest = C.gambeson; c.sleeve = C.gambeson; c.skirt = C.quilt; c.surcoat = pc; c.belt = C.leather; c.helm = 'kettle'; c.helmC = C.metal; c.shield = 'shieldR'; c.shieldC = pc;
+    if (upg) { c.coif = true; c.sleeve = C.mail; c.mail = true; c.chest = C.mail; c.shield = null; }   // Pikeman: mail, a long pike in both hands, no shield
     P.arms[0].p = .7; P.arms[0].e = 1.25; P.arms[0].a = .12;
     if (act === 2) {
       const u = frac(t / Sim.UD.spear.rof), ext = u < .5 ? 0 : u < .6 ? sm((u - .5) / .1) : 1 - sm((u - .6) / .4);
       stance(); P.legs[0].p = .45; P.legs[0].k = .45; P.legs[1].p = -.3;
       P.arms[1].p = .25 + ext * 1.05; P.arms[1].e = 1.55 - ext * 1.35; P.arms[1].y = -.15; P.sYaw = -.25 + ext * .4; P.sP = .1 + ext * .12;
-      P.hands[1] = { k: 'spear', up: -.04, yaw: 0, dx: -5 + ext * 2, dy: 0, dz: 0 };
-    } else if (moving) { P.arms[1].p = .5; P.arms[1].e = 1.3; P.hands[1] = H_SPEAR_SH; }
-    else { P.arms[1].p = .22; P.arms[1].e = 1.05; P.arms[1].a = .12; P.hands[1] = H_SPEAR_UP; }
+      if (upg) { P.arms[0].p = .55 + ext * .8; P.arms[0].e = 1.1 - ext * .6; P.arms[0].y = .3; }
+      P.hands[1] = { k: upg ? 'pike' : 'spear', up: -.04, yaw: 0, dx: (upg ? -9 : -5) + ext * 2, dy: 0, dz: 0 };
+    } else if (moving) { P.arms[1].p = .5; P.arms[1].e = 1.3; P.hands[1] = upg ? H_PIKE_SH : H_SPEAR_SH; }
+    else { P.arms[1].p = .22; P.arms[1].e = 1.05; P.arms[1].a = .12; P.hands[1] = upg ? H_PIKE_UP : H_SPEAR_UP; }
   } else if (k === 'sword') {
-    c.leg = C.mail; c.shin = C.leather; c.chest = C.mail; c.mail = true; c.sleeve = C.mail; c.fore = C.leather; c.glove = C.leather; c.skirt = C.mail; c.skirtMail = true; c.surcoat = pc; c.belt = C.leather; c.coif = true; c.helm = 'nasal'; c.helmC = C.metal; c.shield = 'shieldK'; c.shieldC = pc;
+    c.leg = C.mail; c.shin = C.leather; c.chest = C.mail; c.mail = true; c.sleeve = C.mail; c.fore = C.leather; c.glove = C.leather; c.skirt = C.mail; c.skirtMail = true; c.surcoat = pc; c.belt = C.leather; c.coif = true; c.helm = upg ? 'knightHelm' : 'nasal'; c.helmC = C.metal; c.shield = 'shieldK'; c.shieldC = pc;
+    const blade = upg ? 'longsword' : 'sword';   // Long Swordsman: great helm and a longer blade
     P.arms[0].p = .75; P.arms[0].e = 1.35; P.arms[0].a = .1;
-    if (act === 2) { const u = frac(t / Sim.UD.sword.rof); stance(); P.arms[1].p = strike(u, 2.65, .35); P.arms[1].a = .45 - strike(u, .45, .05); P.arms[1].e = strike(u, 1.25, .2); P.sYaw = strike(u, .42, -.35); P.sP = .08 + (u > .58 && u < .8 ? .16 : 0); P.hands[1] = hand('sword', -1.2); }
-    else { P.arms[1].p = .3 + (moving ? Math.sin(s.walk) * .2 : 0); P.arms[1].e = .55; P.hands[1] = hand('sword', -.55); }
+    if (act === 2) { const u = frac(t / Sim.UD.sword.rof); stance(); P.arms[1].p = strike(u, 2.65, .35); P.arms[1].a = .45 - strike(u, .45, .05); P.arms[1].e = strike(u, 1.25, .2); P.sYaw = strike(u, .42, -.35); P.sP = .08 + (u > .58 && u < .8 ? .16 : 0); P.hands[1] = hand(blade, -1.2); }
+    else { P.arms[1].p = .3 + (moving ? Math.sin(s.walk) * .2 : 0); P.arms[1].e = .55; P.hands[1] = hand(blade, -.55); }
+  } else if (k === 'archer' && upg) {
+    // Crossbowman: kettle hat and team surcoat, aims the crossbow from the shoulder
+    c.leg = C.archerLeg; c.shin = C.leather; c.chest = C.gambeson; c.sleeve = C.archer; c.skirt = C.quilt; c.surcoat = pc; c.belt = C.leather; c.helm = 'kettle'; c.helmC = C.metal; c.quiver = true; c.glove = C.leather;
+    if (act === 2) {
+      const u = frac(t / Sim.UD.archer.rof), aim = u < .55 ? 1 - sm(u / .2) * (u < .2 ? 1 : 0) : 1, kick = u < .08 ? 1 - u / .08 : 0, low = u > .2 && u < .55 ? sm(Math.min(1, (u - .2) / .1)) * (1 - sm(Math.max(0, (u - .45) / .1))) : 0;
+      P.legs[0].p = .28; P.legs[0].a = .14; P.legs[1].p = -.22; P.legs[1].a = .14; P.sYaw = -.2; P.hYaw = .12; P.hP = .12 - kick * .06;
+      P.arms[0].p = 1.35 - low * .7 - kick * .12; P.arms[0].y = .25; P.arms[0].e = .45 + low * .5; P.arms[1].p = 1.05 - low * .6; P.arms[1].y = -.1; P.arms[1].e = 1.45 - low * .2; P.arms[1].a = .1;
+      P.hands[0] = { k: 'xbow', up: low * -.5 - kick * .1, yaw: .12, dx: 0, dy: 0, dz: 0 }; void aim;
+    } else { P.arms[0].p = .28 + (moving ? -Math.sin(s.walk) * .2 : 0); P.arms[0].e = .6; P.hands[0] = hand('xbow', -1.1 + P.arms[0].p * .3); }
+  } else if (k === 'monk') {
+    // Monk: long robe, rope belt and a cowl in team colours, a crook staff
+    c.chest = L.dress; c.sleeve = L.dress; c.fore = L.dress; c.belt = pc; c.cowl = TEAMDIM[e.o];
+    P.arms[0].p = .45; P.arms[0].e = .9; P.arms[0].a = .1; P.hands[0] = H_STAFF;
+    if (act === 7) { const b = Math.sin(t * 2.4); P.arms[1].p = 1.25 + b * .08; P.arms[1].e = .25; P.arms[1].a = .12; P.arms[1].w = -.9; P.sP = .14; P.hP = .18; }
+    else if (act === 8) { const sw = Math.sin(t * 3.1); P.arms[1].p = 2.75 + sw * .12; P.arms[1].e = .35; P.arms[1].a = .3; P.arms[0].p = 2.35 - sw * .1; P.arms[0].e = .4; P.arms[0].a = .22; P.sP = -.08 + sw * .03; P.hP = -.28; P.pz = sw * .25; }
+    else { P.arms[1].p = .12 + (moving ? Math.sin(s.walk) * .14 : 0); P.arms[1].e = .7; P.arms[1].y = -.2; }
   } else if (k === 'archer') {
     c.leg = C.archerLeg; c.shin = C.leather; c.chest = C.archer; c.sleeve = C.archer; c.skirt = C.archer; c.belt = C.leather; c.helm = 'hood'; c.helmC = TEAMDIM[e.o]; c.quiver = true; c.glove = C.leather;
     if (act === 2) {

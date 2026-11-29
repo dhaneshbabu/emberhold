@@ -77,7 +77,7 @@ function create(canvas, opts) {
     dark: lam({ color: 0x231912 }), plain: lam({}), crop: lam({}), rock: lam({ map: TX.rock }), leaf: lam({ map: TX.leaf, color: 0xc4d6b4 }), bark: lam({ map: TX.bark }),
     decal: lam({ map: TX.decal, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }),
     gold: fogify(new THREE.MeshPhongMaterial({ vertexColors: true, color: 0xffcf40, emissive: 0x5a3a00, specular: 0xfff0b0, shininess: 70 }), U),
-    cloth0: lam({ color: PHEX[0] }), cloth1: lam({ color: PHEX[1] }),
+    cloth0: lam({ color: PHEX[0] }), cloth1: lam({ color: PHEX[1] }), glow: fogify(new THREE.MeshLambertMaterial({ vertexColors: true, color: 0x2a1408, emissive: 0xff7a22, emissiveIntensity: 1.25 }), U),
     leafCard: lam({ map: TX.leafA, alphaTest: .5, alphaToCoverage: true, side: THREE.DoubleSide }), fallow: lam({ map: TX.field, color: 0x9c8a74 }),
   };
   const LEAF_DEPTH = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: TX.leafA, alphaTest: .5, side: THREE.DoubleSide });
@@ -116,8 +116,8 @@ function create(canvas, opts) {
   }
   const parts = new PartSet(scene, 240, true), dparts = new PartSet(scene, 90, false, true);
   let clock = 0;
-  const UCTX = { farm: false, pc: null };
-  function drawUnit(ps, e, x, z, rot, s, dead, farm) { ps.o = e.o; UCTX.farm = farm; UCTX.pc = PC[e.o]; UNITS3.draw(ps, e, x, z, rot, s, dead, UCTX); }
+  const UCTX = { farm: false, pc: null, up: 0 };
+  function drawUnit(ps, e, x, z, rot, s, dead, farm, up) { ps.o = e.o; UCTX.farm = farm; UCTX.pc = PC[e.o]; UCTX.up = up || 0; UNITS3.draw(ps, e, x, z, rot, s, dead, UCTX); }
 
   /* ---------- world state ---------- */
   let W = null, last = null, seed = 0;
@@ -149,7 +149,7 @@ function create(canvas, opts) {
       wm.renderOrder = 1; wm.userData.own = true;
     }
     buildTrees(); buildRes(); buildDecor(); buildShore();
-    const orig = Sim.genMap(sd); for (let i = 0; i < N; i++) if (orig[i] === Sim.TREE && W.tiles[i] !== Sim.TREE) addStump(i);
+    const orig = Sim.genMap(sd, W.map).tiles; for (let i = 0; i < N; i++) if (orig[i] === Sim.TREE && W.tiles[i] !== Sim.TREE) addStump(i);
   }
   /* Oaks, pines, birches, beeches and young trees, each a little different in size and colour. */
   function variant(x, y) { const h = TEX3.h2(x, y, seed + 3), h2 = TEX3.h2(y, x, seed + 5); if (h < .07) return 2; if (h2 < .1) return 4; if (TEX3.fbm(x / 7, y / 7, seed + 11, 2) > .54) return 1; return h2 < .58 ? 0 : 3; }
@@ -223,13 +223,14 @@ function create(canvas, opts) {
   }
 
   /* ---------- buildings ---------- */
-  function mkB(e) {
-    const md = MDL3.building(e.k), g = new THREE.Group(), meshes = [];
+  const modelKey = (e, W2) => e.k === 'tc' && W2 && W2.players[e.o] && W2.players[e.o].age ? 'tc2' : e.k;
+  function mkB(e, mk) {
+    const md = MDL3.building(mk || e.k), g = new THREE.Group(), meshes = [];
     g.position.set(e.x, 0, e.y);
     let crop = null, fieldM = null;
     for (const p of md.parts) { const m = new THREE.Mesh(p.geo, p.m === 'cloth' ? MAT['cloth' + e.o] : MAT[p.m]); m.castShadow = p.m !== 'decal' && p.m !== 'field'; m.receiveShadow = true; if (p.m === 'decal') m.renderOrder = 1; if (p.m === 'crop') crop = m; if (p.m === 'field') fieldM = m; g.add(m); meshes.push(m); }
     scene.add(g);
-    return { id: e.id, k: e.k, o: e.o, g, meshes, crop, fieldM, lvl: 3, H: md.H, seen: false, prog: 0, done: false, hp: 1, clip: null, plane: null, con: null, fplane: null, frameMat: null, ftop: 0, acc: 0, x: e.x, z: e.y, tx: e.tx, ty: e.ty };
+    return { id: e.id, k: e.k, mk: mk || e.k, o: e.o, g, meshes, crop, fieldM, lvl: 3, H: md.H, seen: false, prog: 0, done: false, hp: 1, clip: null, plane: null, con: null, fplane: null, frameMat: null, ftop: 0, acc: 0, x: e.x, z: e.y, tx: e.tx, ty: e.ty };
   }
   function removeB(o) { if (o.clip) { o.meshes.forEach((m, i) => { if (o.clip[i]) m.material.dispose(); }); if (o.frameMat) o.frameMat.dispose(); } scene.remove(o.g); }
   const clipMat = (or, plane) => { const c = or.clone(); c.onBeforeCompile = or.onBeforeCompile; c.customProgramCacheKey = or.customProgramCacheKey; c.clippingPlanes = [plane]; c.clipShadows = true; c.side = THREE.DoubleSide; return c; };
@@ -258,12 +259,15 @@ function create(canvas, opts) {
     const seen = new Set();
     for (const e of st.W.ents.values()) {
       if (e.u) continue; seen.add(e.id);
-      let o = bobj.get(e.id); if (!o) { o = mkB(e); bobj.set(e.id, o); }
+      let o = bobj.get(e.id); const mk = modelKey(e, st.W);
+      if (o && o.mk !== mk && o.seen) { removeB(o); o = null; for (let i = 0; i < 60; i++) dust.add(e.x + (Math.random() - .5) * 90, Math.random() * 40, e.y + (Math.random() - .5) * 90, (Math.random() - .5) * 20, 6 + Math.random() * 10, (Math.random() - .5) * 20, 1.4 + Math.random(), 8 + Math.random() * 6, [.7, .66, .58], 0, 9, 1); }
+      if (!o) { o = mkB(e, mk); bobj.set(e.id, o); }
       const vis = st.reveal || e.o === st.me || anyVis(e.tx, e.ty, e.k, st.vis);
       if (vis) { o.seen = true; o.done = !!e.done; o.prog = e.done ? 1 : (e.prog || 0); o.hp = e.hp; if (o.crop && e.done) { const f = e.food || 0, lv = f <= 0 ? 0 : f < Sim.FARM_FOOD * .34 ? 1 : f < Sim.FARM_FOOD * .67 ? 2 : 3; if (lv !== o.lvl) { o.lvl = lv; o.crop.geometry = MDL3.farmCrops(lv); if (o.fieldM && !o.clip) o.fieldM.material = lv ? MAT.field : MAT.fallow; } } }
       o.g.visible = o.seen;
       if (o.seen) setProg(o);
       const d = BD[e.k];
+      if (vis && e.done && e.k === 'smith' && Math.random() < dt * 2.2) smoke.add(e.x - 23, 63, e.y - 8, (Math.random() - .5) * 3, 9 + Math.random() * 5, -2, 3.2 + Math.random(), 4.5, [.42, .4, .38], 0, 6);
       if (vis && e.done && e.k !== 'farm' && e.hp < d.hp * .55) {
         const sev = 1 - e.hp / d.hp, hw = d.w * 12; o.acc += dt * (3 + sev * 16);
         while (o.acc > 1) { o.acc--; const px = e.x + (Math.random() - .5) * hw, pz = e.y + (Math.random() - .5) * hw, py = o.H * (.35 + Math.random() * .3); fire.add(px, py, pz, (Math.random() - .5) * 6, 16 + Math.random() * 12, (Math.random() - .5) * 6, .6 + Math.random() * .5, 4 + Math.random() * 5, [1, .5 + Math.random() * .3, .12], 0, -3); if (Math.random() < .55) smoke.add(px, py + 8, pz, 5 + Math.random() * 4, 12 + Math.random() * 8, -3, 2.4 + Math.random(), 6, [.3, .29, .28], 0, 8); }
@@ -350,7 +354,7 @@ function create(canvas, opts) {
       if (e.act === 1 && dt > 0) s.walk += Math.max(d, dt * 25) * (stride[e.k] || .2);
       let df = (-e.face || 0) - s.f; df = Math.atan2(Math.sin(df), Math.cos(df)); s.f += df * Math.min(1, dt * 12);
       const farm = e.act === 3 && e.k === 'vil' && e.ct === 0 && (() => { const id = st.W.occ[Math.floor(e.y / TS) * MW + Math.floor(e.x / TS)], b = id && st.W.ents.get(id); return !!(b && b.k === 'farm'); })();
-      drawUnit(parts, e, x, z, s.f, s, null, farm);
+      drawUnit(parts, e, x, z, s.f, s, null, farm, st.W.players[e.o] ? st.W.players[e.o].tech : 0);
     }
     if ((clock * 2 | 0) % 10 === 0) for (const [id, s] of ust) if (clock - s.seen > 4) ust.delete(id);
   }
@@ -360,7 +364,7 @@ function create(canvas, opts) {
   function drawCorpses(dt) {
     for (let i = corpses.length - 1; i >= 0; i--) {
       const c = corpses[i]; c.t += dt * DBG.ff; if (c.t > 50) { corpses.splice(i, 1); continue; }
-      if (c.t < 11.2) { const u = Math.min(1, c.t / .5); deadX.fall = u * u; deadX.fade = 1 - Math.max(0, Math.min(1, (c.t - 8) / 3)); deadE.k = c.k; deadE.o = c.o; deadE.id = c.id; deadS.look = c.look; deadS.t = c.t; drawUnit(dparts, deadE, c.x, c.z, c.f, deadS, deadX, false); }
+      if (c.t < 11.2) { const u = Math.min(1, c.t / .5); deadX.fall = u * u; deadX.fade = 1 - Math.max(0, Math.min(1, (c.t - 8) / 3)); deadE.k = c.k; deadE.o = c.o; deadE.id = c.id; deadS.look = c.look; deadS.t = c.t; drawUnit(dparts, deadE, c.x, c.z, c.f, deadS, deadX, false, c.up); }
       if (c.t > 8) UNITS3.bonesAt(dparts, c.k, c.x, c.z, c.f, Math.min(1, (c.t - 8) / 3) * (1 - Math.max(0, (c.t - 45) / 5)));
     }
   }
@@ -411,7 +415,7 @@ function create(canvas, opts) {
         arrows.push({ sx, sy: sh, sz, tid: ev.tid, ex: sx, ey: 9, ez: sz, T: ev.T, t: 0 }); break;
       }
       case 'hit': if (visAt(ev.x, ev.y)) { if (ev.b) for (let i = 0; i < 4; i++) dust.add(ev.x + (Math.random() - .5) * 24, 6 + Math.random() * 14, ev.y + (Math.random() - .5) * 24, (Math.random() - .5) * 20, 10, (Math.random() - .5) * 20, .8, 4 + Math.random() * 3, [.62, .58, .5], 0, 6, 1); else for (let i = 0; i < 4; i++) fire.add(ev.x + (Math.random() - .5) * 6, 9 + Math.random() * 6, ev.y + (Math.random() - .5) * 6, (Math.random() - .5) * 60, 20 + Math.random() * 30, (Math.random() - .5) * 60, .18, 1.6, [1, .92, .6], 120); } break;
-      case 'die': if (visAt(ev.x, ev.y)) { const cp = { k: ev.k, o: ev.o, x: ev.x, z: ev.y, f: ev.f != null ? -ev.f : Math.random() * 6, t: 0, id: ev.id || 0 }; cp.look = UNITS3.lookFor(cp); corpses.push(cp); if (corpses.length > 80) corpses.shift(); for (let i = 0; i < 5; i++) dust.add(ev.x, 2, ev.y, (Math.random() - .5) * 26, 6, (Math.random() - .5) * 26, .7, 3, [.56, .5, .4], 0, 6, 2); } break;
+      case 'die': if (visAt(ev.x, ev.y)) { const cp = { k: ev.k, o: ev.o, x: ev.x, z: ev.y, f: ev.f != null ? -ev.f : Math.random() * 6, t: 0, id: ev.id || 0, up: st && st.W.players[ev.o] ? st.W.players[ev.o].tech : 0 }; cp.look = UNITS3.lookFor(cp); corpses.push(cp); if (corpses.length > 80) corpses.shift(); for (let i = 0; i < 5; i++) dust.add(ev.x, 2, ev.y, (Math.random() - .5) * 26, 6, (Math.random() - .5) * 26, .7, 3, [.56, .5, .4], 0, 6, 2); } break;
       case 'col': {
         if (!visAt(ev.x, ev.y)) break;
         const w = ev.w || 1, parts2 = rubGeo[w] || (rubGeo[w] = MDL3.rubble(w)), g = new THREE.Group();
@@ -420,6 +424,12 @@ function create(canvas, opts) {
         for (let i = 0; i < 40 * w; i++) dust.add(ev.x + (Math.random() - .5) * w * 30, Math.random() * 30, ev.y + (Math.random() - .5) * w * 30, (Math.random() - .5) * 30, 8 + Math.random() * 16, (Math.random() - .5) * 30, 1.6 + Math.random() * 1.4, 8 + Math.random() * 8, [.55, .5, .44], 0, 10, 1.2);
         break;
       }
+      case 'conv': if (visAt(ev.x, ev.y)) {   // a column of light rises around the converted unit
+        const c = ev.o === 0 ? [.62, .8, 1] : [1, .72, .62];
+        for (let i = 0; i < 46; i++) { const a = Math.random() * 6.283, r = 6 + Math.random() * 6; fire.add(ev.x + Math.cos(a) * r, 1 + Math.random() * 6, ev.y + Math.sin(a) * r, -Math.cos(a) * 4, 18 + Math.random() * 26, -Math.sin(a) * 4, 1 + Math.random() * .8, 2.2 + Math.random() * 2, i % 3 ? [1, .9, .55] : c, 0, -1.2); }
+        marks.push({ x: ev.x, z: ev.y, c: col(0xf4e2a0), t: 0 }); break;
+      }
+      case 'heal': if (visAt(ev.x, ev.y)) for (let i = 0; i < 7; i++) fire.add(ev.x + (Math.random() - .5) * 12, 6 + Math.random() * 16, ev.y + (Math.random() - .5) * 12, 0, 9 + Math.random() * 8, 0, .9 + Math.random() * .5, 1.6 + Math.random() * 1.4, [.72, 1, .6], 0, -1); break;
       case 'done': if (visAt(ev.x, ev.y)) for (let i = 0; i < 18; i++) dust.add(ev.x + (Math.random() - .5) * 60, 2, ev.y + (Math.random() - .5) * 60, (Math.random() - .5) * 20, 6 + Math.random() * 6, (Math.random() - .5) * 20, 1.2, 6, [.66, .6, .5], 0, 7, 1); break;
     }
   }
@@ -441,13 +451,13 @@ function create(canvas, opts) {
 
   /* ---------- small rendered portraits for the interface ---------- */
   const icons = {};
-  function icon(kind, k, o, size) {
-    const key = kind + k + o; if (icons[key]) return icons[key];
+  function icon(kind, k, o, size, up) {
+    const key = kind + k + o + ':' + (up || 0); if (icons[key]) return icons[key];
     size = size || 96; const S = size * 2, rt = new THREE.WebGLRenderTarget(S, S, { samples: 4 }); rt.texture.colorSpace = THREE.SRGBColorSpace;
     const sc = new THREE.Scene(); sc.add(new THREE.HemisphereLight(0xdde6ff, 0x6c5c3c, 1.7)); const l = new THREE.DirectionalLight(0xfff0d8, 3.1); l.position.copy(LDIR).multiplyScalar(100); sc.add(l);
     let H, ext, ps = null;
     if (kind === 'b') { const md = MDL3.building(k); for (const p of md.parts) if (p.m !== 'decal') sc.add(new THREE.Mesh(p.geo, p.m === 'cloth' ? MAT['cloth' + o] : MAT[p.m])); H = md.H; ext = BD[k].w * 22 + H * .32; }
-    else { ps = new PartSet(sc, 1, false); ps.begin(); drawUnit(ps, { k, o, id: k === 'vil' ? 2 : 3, act: 0, face: 0, carry: 0, ct: 0 }, 0, 0, -1.15, { walk: 0, t: 0 }, null, false); ps.end(); H = k === 'cav' ? 30 : 23; ext = k === 'cav' ? 19 : 12.5; }
+    else { ps = new PartSet(sc, 1, false); ps.begin(); drawUnit(ps, { k, o, id: k === 'vil' ? 2 : 3, act: 0, face: 0, carry: 0, ct: 0 }, 0, 0, -1.15, { walk: 0, t: 0 }, null, false, up); ps.end(); H = k === 'cav' ? 30 : 23; ext = k === 'cav' ? 19 : 12.5; }
     const c = new THREE.OrthographicCamera(-ext, ext, ext, -ext, 1, 6000), cy = H * .42;
     c.position.set(CDIR.x * 2000, cy + CDIR.y * 2000, CDIR.z * 2000); c.lookAt(0, cy, 0); c.updateProjectionMatrix();
     const pf = U.uFog.value; U.uFog.value = whiteTex;
