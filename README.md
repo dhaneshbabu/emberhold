@@ -15,9 +15,13 @@ It runs in any recent desktop browser. Nothing to install, no account needed. A 
 - build armies to counter yours and bring Monks
 - raid exposed villagers, pull back from fights they're losing, and ring their own town bell
 
-**Against a friend over the internet:** both open the link above and choose *Online with a room code*. One of you clicks *Host a game* and reads out the 4-letter code. The other types it in and the match starts.
+**Against a friend over the internet:** both open the link above, type a name if you like, and choose *Online with a room code*. One of you clicks *Host a game* and reads out the 4-letter code. The other types it in and lands in the room. The host sees who joined, picks the map and presses *Start*. When the game ends, *Rematch* takes you both back to the room for another round.
 
-The two browsers talk to each other directly once the code has introduced them. When a network won't allow that, traffic goes through a free relay instead, and the label at the top shows *Relayed (may lag)*. If a connection drops, the game pauses for up to 90 seconds while it reconnects. A friend who closed the tab can open the page again and type the same code to get back into the same match.
+During a game, press Enter to chat, and Option-click (Alt-click on Windows) the map or the minimap to ping a spot for your friend.
+
+The two browsers talk to each other directly once the code has introduced them. When a network won't allow that, traffic goes through a free relay instead, and the label at the top shows *Relayed (may lag)*. Next to it is the round trip to your friend in milliseconds. If a connection drops, the game pauses for up to 90 seconds while it reconnects. A friend who closed the tab can open the page again and type the same code to get back into the same match.
+
+Both players need the same version of the page. If one of you has an old copy open, joining doesn't start a broken game: the game says who needs to refresh the page (⌘R on a Mac, Ctrl+R on Windows).
 
 **On the same Wi-Fi without the internet:** one computer runs the small server in `server/`:
 
@@ -25,7 +29,7 @@ The two browsers talk to each other directly once the code has introduced them. 
 node server/emberhold-server.js
 ```
 
-It needs only Node.js (version 16 or newer) and no other files. It prints an address like `http://192.168.1.20:8080`. Both players open that address and choose *Two players on this network*.
+It needs only Node.js (version 16 or newer) and no other files. It prints an address like `http://192.168.1.20:8080`. Both players open that address and choose *Two players on this network*. The first one in hosts: they pick the map and press *Start*.
 
 The in-game *How to play* screen lists every control. A few worth knowing: QWER / ASDF / ZXCV press the buttons in the order grid, B rings the town bell (villagers shelter and the Town Center fires more arrows), and G shows the frame rate.
 
@@ -54,7 +58,9 @@ The game is a single HTML page with no build step at runtime. The page is assemb
 
 Three.js 0.160 loads from jsDelivr. PeerJS 1.5.5 is bundled in `vendor/`, because the online mode needs it from the same site.
 
-In online games the host's browser runs the simulation. Ten times a second it sends a snapshot of every unit and building to the guest, and the guest sends back its orders. The guest plays snapshots about 110 ms behind the host's clock, which keeps movement smooth when packets arrive unevenly.
+In online games the host's browser runs the simulation. Ten times a second it sends a snapshot of every unit and building to the guest, and the guest sends back its orders. The guest plays snapshots about 110 ms behind the host's clock, which keeps movement smooth when packets arrive unevenly. The host's game clock follows the wall clock even when its frame rate drops, so a slow laptop doesn't slow the match down for both players.
+
+The build stamps a version (a fingerprint of the whole page) into a meta tag. Both browsers send it when they meet; on a mismatch, each one fetches the live page past the cache to find out which side is out of date.
 
 ## Building and testing
 
@@ -70,8 +76,9 @@ The browser tests drive headless Chrome with Playwright, using SwiftShader for W
 
 ```
 node tools/pw.mjs tests/smoke.mjs   # loads the page and plays a few minutes
-node tests/online.mjs               # two and three tabs against a local PeerServer: join, orders, full room, stall, drop and rejoin
-node tests/lan.mjs                  # two tabs through the LAN server
+node tests/online.mjs               # tabs against a local PeerServer: lobby, host speed, round trip, chat, pings, orders, full room, stall, drop and rejoin, rematch
+node tests/version.mjs              # old, out-of-date and current pages meeting each other
+node tests/lan.mjs                  # two tabs through the LAN server: lobby, orders, chat, rematch
 ```
 
 GitHub Pages serves `index.html` from the root of the `main` branch, so rebuild and commit `index.html` along with any change under `src/`.

@@ -5,7 +5,7 @@ const { TS, MW, MH, UD, BD, UK, BK } = Sim, N = MW * MH, WPX = MW * TS, COS30 = 
 const $ = id => document.getElementById(id);
 const cv = $('c'), ctx = cv.getContext('2d');
 const COL = [{ m: '#3f82e0', d: '#234f96', l: '#9cc3f7', n: 'Blue' }, { m: '#dc4c3e', d: '#8f271f', l: '#f6a79e', n: 'Red' }];
-const HUD_TOP = 38, HUD_BOT = 190;
+const HUD_TOP = 38, HUD_BOT = 190, PING_LIFE = 6;
 const BARH = { tc: 98, tower: 106, house: 50, barracks: 64, range: 46, stable: 54, store: 36, farm: 10, smith: 60, monastery: 84 };
 const BUILDS = ['house', 'farm', 'store', 'barracks', 'range', 'stable', 'tower', 'smith', 'monastery'], HOT = 'QWERASDFZXCV';
 const DESC = { house: 'Raises your population limit by 5 and shelters 5 villagers when the town bell rings.', farm: 'Grows 300 food for one villager, then reseeds itself for 40 wood. Without the wood it lies fallow until you send a villager back.', store: 'A drop-off point for food, wood and gold. Build it next to what you gather.', barracks: 'Trains Spearmen and Swordsmen.', range: 'Trains Archers.', stable: 'Trains Knights.', tower: 'Shoots arrows at enemies in range.', smith: 'Researches better weapons and armour for your soldiers.', monastery: 'Trains Monks. Needs the Castle Age.',
@@ -25,6 +25,12 @@ const vis = new Uint8Array(N), expl = new Uint8Array(N);
 const PAGES_URL = 'https://dhaneshbabu.github.io/emberhold/';
 let net = null, lost = null, retryT = 0, snapQ = [], offs = [], lastPlay = 0, linkText = '', leaving = false;
 let ghosts = new Map(), pings = [], lastAlert = null, role = null, netEv = [], netTc = [], idleIdx = 0, soundOn = true, rallyNow = [];
+/* A room with a friend: role is 'host' or 'guest' while in one. Seat 0 (Blue) is the host, seat 1 (Red) the guest. peerIn: the friend is in the room
+   (host: they said hello with the same version; guest: the host let us in). names come from the host. */
+let peerIn = false, names = ['', ''], lobbyMap = 'random', wantRematch = [false, false], lanUrl = '';
+let mapPings = [], pingAt = 0, chatLines = [], sideSig = '', sideT = 0;
+const cleanName = s => String(s == null ? '' : s).replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, 16);
+let myName = ''; try { myName = cleanName(localStorage.getItem('emberhold.name')); } catch (e) { }
 const mmSmall = document.createElement('canvas'); mmSmall.width = MW; mmSmall.height = MH; const mmSCtx = mmSmall.getContext('2d'), mmImg = mmSCtx.createImageData(MW, MH);
 const mm = $('mm'), mmCtx = mm.getContext('2d');
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -70,6 +76,9 @@ function sfx(name) {
     case 'clear': tone(784, .5, 'sine', .06); tone(1047, .7, 'sine', .05, 0, .22); break;
     case 'age': [392, 523, 659, 784].forEach((f, i) => { tone(f, .5, 'sawtooth', .035, 0, i * .16); tone(f / 2, .6, 'triangle', .04, 0, i * .16); }); tone(1047, 1.1, 'triangle', .05, 0, .7); break;
     case 'conv': [[330, 40], [262, 30], [330, -60]].forEach(([f, sl], i) => { tone(f, .3, 'sine', .07, sl, i * .27); tone(f * 1.5, .3, 'triangle', .02, sl, i * .27); }); break;
+    case 'chat': tone(880, .07, 'sine', .04); tone(1175, .1, 'sine', .035, 0, .07); break;
+    case 'ping': tone(1319, .14, 'sine', .055); tone(988, .22, 'triangle', .04, 0, .11); break;
+    case 'join': tone(587, .12, 'triangle', .05); tone(880, .2, 'triangle', .05, 0, .1); break;
   }
 }
 
@@ -110,8 +119,8 @@ function updateFog() {
 /* ---------- game lifecycle ---------- */
 function newGame(o) {
   mode = o.mode; demo = mode === 'demo'; me = mode === 'guest' ? 1 : 0; reveal = demo; paused = false; over = false;
-  sel = []; selSet = new Set(); groups = {}; placing = null; cmdMode = null; pings = []; ghosts = new Map(); netEv = []; netTc = []; lastAlert = null; needCenter = false; demoAim = null;
-  snapQ = []; offs = []; lastPlay = 0; lost = null; netWait('');
+  sel = []; selSet = new Set(); groups = {}; placing = null; cmdMode = null; pings = []; mapPings = []; ghosts = new Map(); netEv = []; netTc = []; lastAlert = null; needCenter = false; demoAim = null;
+  snapQ = []; offs = []; lastPlay = 0; lost = null; netWait(''); wantRematch = [false, false]; $('bQuit').textContent = 'Leave game'; quitArmed = 0;
   vis.fill(reveal ? 1 : 0); expl.fill(reveal ? 1 : 0);
   if (mode === 'guest') { W = Sim.mirror(o.seed, o.map); needCenter = true; }
   else {
@@ -125,14 +134,28 @@ function newGame(o) {
   if (demo) centerOn(WPX / 2, WPX / 2); else if (mode !== 'guest') { const t = myTC(); if (t) centerOn(t.x, t.y); }
   $('menu').hidden = !demo; $('end').hidden = true; $('pause').hidden = true;
   $('bPause').hidden = mode !== 'sp'; sideLabel(); $('side').style.color = COL[me].l;
-  updateFog(); hudSig = ''; cmdSig = ''; updateHud(true);
+  updateFog(); hudSig = ''; cmdSig = ''; updateHud(true); chatShow();
   if (!demo) setTimeout(() => { if (W && !demo) showMsg('Map: ' + Sim.MAPN[W.map], ''); }, 400);
+  if (mode === 'host' || mode === 'guest') setTimeout(() => { if (W && !demo && !over && inRoom()) showMsg('Press Enter to chat. Option-click the map to ping a spot for your friend.', ''); }, 2600);
 }
 function startDemo() { newGame({ mode: 'demo', seed: (Math.random() * 1e9) | 0, map: 'grass' }); }   // a light backdrop for the menu
-function sideLabel() { $('side').textContent = mode === 'sp' || demo ? '' : 'You are ' + COL[me].n + (linkText ? ' · ' + linkText : ''); }
-function closeNet() { if (net) { const n = net; net = null; try { n.close(); } catch (e) { } } linkText = ''; }
-function toMenu() { if (net && running && !demo && !over) { try { net.send({ t: 'bye' }); } catch (e) { } const n = net; net = null; setTimeout(() => { try { n.close(); } catch (e) { } }, 300); } else closeNet(); netWait(''); showMenu('mMain'); startDemo(); }
-function showMenu(id) { for (const k of ['mMain', 'mLan', 'mOnline', 'mHow']) $(k).hidden = k !== id; }
+/* "You are Red · Direct connection · 42 ms": the round trip is measured by the heartbeats and refreshed every second. */
+function sideLabel() {
+  let h = '';
+  if (mode !== 'sp' && !demo) {
+    h = esc('You are ' + COL[me].n) + (linkText ? ' · ' + esc(linkText) : '');
+    const ms = net && net.rtt && net.ready() ? net.rtt() : null;
+    if (ms != null) h += ' · <span class="rtt' + (ms > 250 ? ' bad' : ms > 120 ? ' mid' : '') + '" title="Round trip to your friend and back">' + Math.round(ms) + ' ms</span>';
+  }
+  if (h !== sideSig) { sideSig = h; $('side').innerHTML = h; }
+}
+function closeNet() { if (net) { const n = net; net = null; try { n.close(); } catch (e) { } } linkText = ''; role = null; peerIn = false; chatClose(); chatShow(); }
+/* Leaving tells the friend at once (bye) instead of letting them wait for the link to time out. */
+function toMenu(panel) {
+  if (net) { try { net.send({ t: 'bye' }); } catch (e) { } const n = net; net = null; setTimeout(() => { try { n.close(); } catch (e) { } }, 300); }
+  closeNet(); clearChat(); netWait(''); showMenu(panel || 'mMain'); startDemo();
+}
+function showMenu(id) { for (const k of ['mMain', 'mLan', 'mOnline', 'mLobby', 'mHow']) $(k).hidden = k !== id; }
 function netWait(text, canEnd) { $('netWait').hidden = !text; if ($('netWaitT').textContent !== (text || '')) $('netWaitT').textContent = text || ''; $('bNetEnd').hidden = !canEnd; }
 function endGame(winner, title, sub) {
   if (over) return; over = true; lost = null; netWait('');
@@ -144,7 +167,7 @@ function endGame(winner, title, sub) {
   $('endK').textContent = Sim.MAPN[W.map] + ' · over after ' + Math.floor(t / 60) + ' min ' + Math.floor(t % 60) + ' s';
   const row = (n, a, b) => '<tr><th>' + n + '</th><td>' + a + '</td><td>' + b + '</td></tr>';
   $('endStats').innerHTML = '<tr><th></th><th style="color:' + COL[me].l + '">You</th><th style="color:' + COL[1 - me].l + '">Opponent</th></tr>' + row('Units killed', P[me].kills, P[1 - me].kills) + row('Units lost', P[me].lost, P[1 - me].lost) + row('Buildings destroyed', P[me].razed, P[1 - me].razed);
-  $('end').hidden = false; sfx(won ? 'win' : 'lose');
+  $('end').hidden = false; sfx(won ? 'win' : 'lose'); endRematchUI();
 }
 function issue(c) { if (demo || over) return; if (mode === 'guest') { if (net && net.ready()) net.send({ t: 'cmd', c }); } else Sim.cmd(W, me, c); }
 function onEvent(ev) {
@@ -171,7 +194,8 @@ function stepSim() {
   if (W.events.length) { for (const ev of W.events) onEvent(ev); if (mode === 'host') netEv.push(...W.events); W.events.length = 0; }
   if (W.tchg.length) { for (const c of W.tchg) R.tile(c[0], c[1]); if (mode === 'host') netTc.push(...W.tchg); W.tchg.length = 0; }
   if (W.tick % 5 === 0) updateFog();
-  if (mode === 'host' && W.tick % 2 === 0) { if (net && net.ready()) { const s = Sim.snapshot(W); s.t = 'snap'; s.ev = netEv; s.tc = netTc; net.send(s); } netEv = []; netTc = []; }
+  // A snapshot every other tick, and always on the tick the game ends: the host stops stepping then, and the guest learns the result from it.
+  if (mode === 'host' && (W.tick % 2 === 0 || W.winner >= 0)) { if (net && net.ready()) { const s = Sim.snapshot(W); s.t = 'snap'; s.ev = netEv; s.tc = netTc; net.send(s); } netEv = []; netTc = []; }
   if (W.winner >= 0) endGame(W.winner);
 }
 /* The guest plays snapshots back on the host's own clock, about 110 ms behind, so uneven arrival doesn't make units stutter. */
@@ -346,6 +370,29 @@ function drawOverlay() {
     c.fillStyle = ok ? 'rgba(116,195,101,.2)' : 'rgba(226,87,76,.28)'; c.fill(); c.strokeStyle = ok ? '#8fe07c' : '#ff6a5a'; c.lineWidth = 1.5; c.stroke();
   }
   if (mouse.down && mouse.drag) { const bx = Math.min(mouse.sx, mouse.x), by = Math.min(mouse.sy, mouse.y), bw = Math.abs(mouse.x - mouse.sx), bh = Math.abs(mouse.y - mouse.sy); c.fillStyle = 'rgba(255,255,255,.08)'; c.fillRect(bx, by, bw, bh); c.strokeStyle = 'rgba(255,255,255,.9)'; c.lineWidth = 1; c.strokeRect(bx + .5, by + .5, bw, bh); }
+  drawPings(c, zs);
+}
+/* Map pings: rings on the ground in the pinger's colour, or an arrow at the edge of the view when the spot is off screen. */
+function drawPings(c, zs) {
+  const now = performance.now();
+  for (let i = mapPings.length - 1; i >= 0; i--) {
+    const p = mapPings[i], age = (now - p.t0) / 1000; if (age > PING_LIFE) { mapPings.splice(i, 1); continue; }
+    const s = R.toScreen(p.x, p.y, 0), col = COL[p.o] || COL[0], fade = age > PING_LIFE - 1 ? PING_LIFE - age : 1;
+    const top = HUD_TOP + 14, bot = innerHeight - HUD_BOT - 14;
+    if (s.x > 14 && s.x < innerWidth - 14 && s.y > top && s.y < bot) {
+      c.lineWidth = 3;
+      for (let k = 0; k < 3; k++) { const f = (age * 1.1 + k / 3) % 1, r = (8 + f * 38) * zs; c.globalAlpha = (1 - f) * fade; c.strokeStyle = k ? col.l : col.m; c.beginPath(); c.ellipse(s.x, s.y, r, r / 2, 0, 0, 6.2832); c.stroke(); }
+      c.globalAlpha = fade; c.fillStyle = col.m; c.strokeStyle = '#111'; c.lineWidth = 1.5;   // a small marker standing on the spot
+      c.beginPath(); c.moveTo(s.x, s.y - 4); c.lineTo(s.x - 7 * zs, s.y - 20 * zs); c.lineTo(s.x + 7 * zs, s.y - 20 * zs); c.closePath(); c.fill(); c.stroke();
+    } else {
+      const cx = innerWidth / 2, cy = (top + bot) / 2, dx = s.x - cx, dy = s.y - cy, k = Math.min((innerWidth / 2 - 32) / Math.abs(dx || 1e-6), ((bot - top) / 2 - 16) / Math.abs(dy || 1e-6));
+      const ax = cx + dx * k, ay = cy + dy * k, an = Math.atan2(dy, dx), p = 1.45 * (1 + .14 * Math.sin(age * 9));
+      c.save(); c.translate(ax, ay); c.globalAlpha = fade * .55; c.fillStyle = '#000'; c.beginPath(); c.arc(0, 0, 13 * p, 0, 6.2832); c.fill();   // a dark disc keeps it readable on any ground
+      c.rotate(an); c.globalAlpha = fade; c.fillStyle = col.m; c.strokeStyle = '#fff'; c.lineWidth = 2; c.lineJoin = 'round';
+      c.beginPath(); c.moveTo(13 * p, 0); c.lineTo(-8 * p, -9 * p); c.lineTo(-3 * p, 0); c.lineTo(-8 * p, 9 * p); c.closePath(); c.fill(); c.stroke(); c.restore();
+    }
+  }
+  c.globalAlpha = 1;
 }
 const MMC = [[84, 138, 62], [38, 84, 42], [236, 198, 72], [200, 70, 105], [63, 124, 176]];
 function mmXY(x, z) { const k = mm.width / (2 * WPX); return [(x - z) * k + mm.width / 2, (x + z) * k / 2]; }
@@ -363,6 +410,9 @@ function drawMinimap() {
   m.restore();
   for (const e of W.ents.values()) { if (!e.u || !uVis(e)) continue; const [x, y] = mmXY(e.x, e.y); m.fillStyle = selSet.has(e.id) ? '#ffffff' : COL[e.o].l; m.fillRect(x - 3, y - 2.5, 6, 5); }
   for (let i = pings.length - 1; i >= 0; i--) { const p = pings[i]; p.t += .2; if (p.t > 6) { pings.splice(i, 1); continue; } const [x, y] = mmXY(p.x, p.y), r = 8 + (p.t % 1.2) * 18; m.strokeStyle = 'rgba(255,90,74,' + (1 - (p.t % 1.2) / 1.2) + ')'; m.lineWidth = 3; m.beginPath(); m.ellipse(x, y, r, r / 2, 0, 0, 6.2832); m.stroke(); }
+  const pnow = performance.now();
+  for (const p of mapPings) { const age = (pnow - p.t0) / 1000, f = (age * 1.1) % 1, [x, y] = mmXY(p.x, p.y), r = 7 + f * 22; m.globalAlpha = Math.max(0, Math.min(1, PING_LIFE - age)) * (1 - f * .8); m.strokeStyle = (COL[p.o] || COL[0]).l; m.lineWidth = 3.5; m.beginPath(); m.ellipse(x, y, r, r / 2, 0, 0, 6.2832); m.stroke(); m.fillStyle = (COL[p.o] || COL[0]).m; m.fillRect(x - 4, y - 3, 8, 6); }
+  m.globalAlpha = 1;
   const cs = [[0, HUD_TOP], [innerWidth, HUD_TOP], [innerWidth, innerHeight - HUD_BOT], [0, innerHeight - HUD_BOT]].map(([px, py]) => { const g = R.toGround(px, py); return mmXY(g.x, g.z); });
   m.save(); m.beginPath(); m.moveTo(MWp / 2, 0); m.lineTo(MWp, MHp / 2); m.lineTo(MWp / 2, MHp); m.lineTo(0, MHp / 2); m.closePath(); m.clip();
   m.strokeStyle = '#ffffff'; m.lineWidth = 2.5; m.beginPath(); cs.forEach((p, i) => i ? m.lineTo(p[0], p[1]) : m.moveTo(p[0], p[1])); m.closePath(); m.stroke(); m.restore();
@@ -495,6 +545,7 @@ document.addEventListener('contextmenu', e => { if (!e.target.closest('.note')) 
 cv.addEventListener('mousedown', e => {
   if (demo || !running || over) return; initAudio(); setMouse(e);
   if (e.button === 1) { panning = { x: e.clientX, y: e.clientY, vx: R.view.x, vz: R.view.z }; e.preventDefault(); return; }
+  if (e.button === 0 && e.altKey && !e.ctrlKey && pingable()) { sendPing(mouse.wx, mouse.wy); e.preventDefault(); return; }   // Option-click: ping for your friend
   const right = e.button === 2 || (e.button === 0 && e.ctrlKey);
   if (right) { if (placing || cmdMode) { placing = null; cmdMode = null; cmdSig = ''; updateHud(true); } else rdown = { x: e.clientX, y: e.clientY, vx: R.view.x, vz: R.view.z, moved: false, btn: e.button }; return; }
   if (e.button !== 0) return;
@@ -527,6 +578,8 @@ cv.addEventListener('wheel', e => {
   const g1 = R.toGround(e.clientX, e.clientY); R.view.x += g0.x - g1.x; R.view.z += g0.z - g1.z; clampCam(); refreshMouse();
 }, { passive: false });
 window.addEventListener('keydown', e => {
+  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;   // typing a name, a code or a chat line
+  if (e.key === 'Enter' && chatOn() && !e.repeat && !(e.target && e.target.closest && e.target.closest('button,a'))) { chatOpen(); e.preventDefault(); return; }
   keys[e.code] = true; if (demo || !running || over) return;
   if (e.code.indexOf('Arrow') === 0 || e.code === 'Space') e.preventDefault();
   if (e.key === 'Escape') { if (placing || cmdMode) { placing = null; cmdMode = null; cmdSig = ''; updateHud(true); } else setSel([], true); return; }
@@ -552,6 +605,7 @@ function mmEvent(e) { const r = mm.getBoundingClientRect(); return mmWorld((e.cl
 function mmMove(e) { const [x, z] = mmEvent(e); centerOn(x, z); refreshMouse(); }
 mm.addEventListener('mousedown', e => {
   if (demo) return; const [x, z] = mmEvent(e);
+  if (e.button === 0 && e.altKey && !e.ctrlKey && pingable()) { sendPing(x, z); e.preventDefault(); return; }
   if (e.button === 2 || e.ctrlKey) { const ids = selEnts().filter(u => u.u && u.o === me).map(u => u.id); if (ids.length) { issue({ c: 'move', ids, x: x | 0, y: z | 0 }); mark(x, z, 0x7dd56f); sfx('ack'); } }
   else if (e.button === 0) { mmDrag = true; mmMove(e); }
   e.preventDefault();
@@ -571,83 +625,322 @@ $('bBell').addEventListener('click', toggleBell);
 $('bPause').addEventListener('click', togglePause);
 $('bSound').addEventListener('click', () => { soundOn = !soundOn; $('bSound').textContent = 'Sound: ' + (soundOn ? 'on' : 'off'); if (soundOn) initAudio(); });
 $('bFull').addEventListener('click', () => { try { if (document.fullscreenElement) document.exitFullscreen(); else { const p = document.documentElement.requestFullscreen(); if (p && p.catch) p.catch(() => showMsg('Full screen is not available here', '')); } } catch (e) { showMsg('Full screen is not available here', ''); } });
-$('bQuit').addEventListener('click', () => { const now = performance.now(); if (now - quitArmed < 3000) { quitArmed = 0; $('bQuit').textContent = 'Leave game'; toMenu(); } else { quitArmed = now; $('bQuit').textContent = 'Click again to leave'; setTimeout(() => { $('bQuit').textContent = 'Leave game'; }, 3000); } });
-$('bAgain').addEventListener('click', toMenu);
-$('bView').addEventListener('click', () => { $('end').hidden = true; });
+$('bQuit').addEventListener('click', () => {
+  if (over && !demo && $('end').hidden) { $('end').hidden = false; $('bQuit').textContent = 'Leave game'; endRematchUI(); return; }   // after looking over the map: back to the results (and Rematch)
+  const now = performance.now(); if (now - quitArmed < 3000) { quitArmed = 0; $('bQuit').textContent = 'Leave game'; toMenu(); } else { quitArmed = now; $('bQuit').textContent = 'Click again to leave'; setTimeout(() => { if (quitArmed) $('bQuit').textContent = 'Leave game'; }, 3000); }
+});
+$('bAgain').addEventListener('click', () => toMenu());
+$('bView').addEventListener('click', () => { $('end').hidden = true; $('bQuit').textContent = 'Results'; quitArmed = 0; });
 document.querySelectorAll('[data-diff]').forEach(b => b.addEventListener('click', () => { initAudio(); newGame({ mode: 'sp', seed: (Math.random() * 1e9) | 0, diff: b.dataset.diff, map: mapPick }); sfx('done'); }));
 function showMaps() { document.querySelectorAll('[data-map]').forEach(b => { b.classList.toggle('on', b.dataset.map === mapPick); b.setAttribute('aria-pressed', b.dataset.map === mapPick); }); }
-document.querySelectorAll('[data-map]').forEach(b => b.addEventListener('click', () => { mapPick = b.dataset.map; try { localStorage.setItem('emberhold.map', mapPick); } catch (e) { } showMaps(); sfx('sel'); }));
+document.querySelectorAll('[data-map]').forEach(b => b.addEventListener('click', () => {
+  mapPick = b.dataset.map; try { localStorage.setItem('emberhold.map', mapPick); } catch (e) { } showMaps(); sfx('sel');
+  if (role === 'host' && net && peerIn && inLobby()) net.send(lobbyMsg());   // the friend's lobby shows the new map
+}));
 showMaps();
 $('bHow').addEventListener('click', () => showMenu('mHow'));
 $('bHowBack').addEventListener('click', () => showMenu('mMain'));
 $('bLanBack').addEventListener('click', () => { closeNet(); showMenu('mMain'); });
 
 /* ---------- playing with a friend ---------- */
+/* A room is one link between two browsers, online (a PeerJS room code) or through the LAN server. It lasts from the lobby through the
+   match and any rematches, until someone leaves. The host runs the game; the guest sends orders and plays the host's snapshots.
+   guest -> host:  hello {v, name, rejoin} · cmd · chat · ping · rematch · bye
+   host -> guest:  lobby {v, map, names} · start {v, seed, map, names} · resume {v, seed, map, tiles, names} · snap · chat · ping · old {v} · full · bye */
+const VER = NET.VER, REFRESH = 'refresh the page (⌘R on a Mac, Ctrl+R on Windows)';
+const inRoom = () => !!net && !!role;
+const mySeat = () => role === 'guest' ? 1 : 0;
+const who = o => names[o] || (COL[o] || COL[0]).n;
+const chatOn = () => inRoom() && peerIn;
+const pingable = () => chatOn() && (mode === 'host' || mode === 'guest');
+const inLobby = () => demo && !$('menu').hidden && !$('mLobby').hidden;
 function lanText(html) { $('lanText').innerHTML = html; }
 function onText(html) { $('onText').innerHTML = html; }
+function lobText(html) { $('lobText').innerHTML = html || ''; }
 function codeBox(c) { $('codeBox').hidden = !c; $('codeV').textContent = c || ''; }
 function setLink() { if (!net) return; setTimeout(async () => { if (!net) return; linkText = NET.LINK_TEXT[await net.link()] || ''; sideLabel(); }, 1800); }
 const tilesStr = () => { let t = ''; for (let i = 0; i < N; i++) t += W.tiles[i]; return t; };
-function startHost() { const seed = (Math.random() * 1e9) | 0; net.send({ t: 'start', seed, map: mapPick }); newGame({ mode: 'host', seed, map: mapPick }); setLink(); }
-function resumeHost() { net.send({ t: 'resume', seed: W.seed, map: W.map, tiles: tilesStr() }); lost = null; netWait(''); showMsg('Your friend is back', 'ok'); sfx('done'); setLink(); }
+const rttText = () => { const v = net && net.rtt && net.ready() ? net.rtt() : null; return v == null ? '' : Math.round(v) + ' ms'; };
+const offline = () => onText('Online play needs the web version: <a href="' + PAGES_URL + '" target="_blank" rel="noopener">' + PAGES_URL.replace('https://', '') + '</a>. This preview inside Claude cannot open connections to other computers.');
+$('verV').textContent = VER;
+$('myName').value = myName;
+$('myName').addEventListener('input', e => { myName = cleanName(e.target.value); try { localStorage.setItem('emberhold.name', myName); } catch (err) { } });
+
+/* ---- the lobby: who is in the room, the map, and Start for the host ---- */
+let seatsSig = '';
+function renderLobby() {
+  if (!inRoom()) return;
+  const host = role === 'host', lan = net.kind === 'lan', mine = mySeat(), sw = o => '<i style="background:' + COL[o].m + '"></i>';
+  $('lobH').textContent = lan ? 'Game on this network' : 'Online room';
+  if (lan) codeBox(null);
+  let h = '';
+  for (let o = 0; o < 2; o++) {
+    if (o !== mine && !peerIn) { h += '<li class="seat wait">' + sw(o) + (host ? (lan ? 'Waiting for the second player…' : 'Waiting for your friend to join…') : 'Waiting…') + '</li>'; continue; }
+    const tags = [COL[o].n]; if (o === 0) tags.push('host'); if (o === mine) tags.push('you');
+    const rt = o !== mine ? rttText() : '';
+    h += '<li class="seat">' + sw(o) + '<b>' + esc(who(o)) + '</b><small>' + tags.join(' · ') + '</small>' + (rt ? '<span class="ms" title="Round trip to them and back">' + rt + '</span>' : '') + '</li>';
+  }
+  if (h !== seatsSig) { seatsSig = h; $('seats').innerHTML = h; }
+  $('lobMaps').hidden = !host; $('lobMapG').hidden = host;
+  if (!host) $('lobMapG').textContent = (lobbyMap === 'random' ? 'Random' : Sim.MAPN[lobbyMap] || 'Random') + ', picked by the host';
+  $('bStart').parentElement.hidden = !host; $('bStart').disabled = !peerIn;
+  $('bStartS').textContent = peerIn ? 'Everyone is here' : lan ? 'Waiting for the second player' : 'Waiting for your friend to join';
+}
+/* Into the room's lobby, from the menu or from the end of a game; the menu's backdrop comes back. */
+function toLobby(note) { if (!demo) startDemo(); wantRematch = [false, false]; lobText(note || ''); showMenu('mLobby'); seatsSig = ''; renderLobby(); chatShow(); }
+const lobbyMsg = () => ({ t: 'lobby', v: VER, map: mapPick, names });
+function startMatch() {
+  if (role !== 'host' || !net || !peerIn || !net.ready()) return;
+  const seed = (Math.random() * 1e9) | 0;
+  net.send({ t: 'start', v: VER, seed, map: mapPick, names }); newGame({ mode: 'host', seed, map: mapPick }); setLink();
+}
+
+/* ---- versions ---- */
+/* Pages from before version checks send none, so the friend's page is known to be the older one. Otherwise the site is asked which version is current. */
+async function versionText(theirs, host, code) {
+  const latest = await NET.latestVersion();
+  if (latest && latest !== VER) return 'This page is out of date. Please ' + REFRESH + (host ? ' and host the game again (the room code will change).' : ', then join again.');
+  const them = host ? 'Your friend' : 'The host', after = host ? ', then join again' + (code ? ' with code <b>' + code + '</b>' : '') + '.' : ' and host the game again.';
+  if (!theirs) return them + ' has an older version of Emberhold open. Ask them to ' + REFRESH + after;
+  if (latest === VER) return them + '\'s page is out of date. Ask them to ' + REFRESH + after;
+  return 'You and ' + (host ? 'your friend' : 'the host') + ' have different versions of Emberhold open (yours ' + esc(VER) + ', theirs ' + esc(String(theirs).slice(0, 12)) + '). Both of you ' + REFRESH + ', then try again.';
+}
+/* Host: a friend arrived with a different version. They're told why, and the seat is freed for when they come back refreshed. */
+async function refuse(theirs) {
+  const n = net; if (!n) return;
+  n.send({ t: 'old', v: VER }); if (n.kick) setTimeout(() => { if (net === n && !peerIn) n.kick(); }, 1000);
+  sfx('err');
+  const t = await versionText(theirs, true, n.code);
+  if (net !== n) return;
+  if (running && !demo) showMsg(t.replace(/<[^>]+>/g, ''), 'bad'); else { lobText(t); renderLobby(); }
+}
+/* Guest: the host has a different version, or an old page that knows nothing of versions and has already started its game. */
+async function versionFail(theirs) {
+  const n = net; if (!n) return;
+  const lan = n.kind === 'lan';
+  try { n.send({ t: 'bye' }); } catch (e) { }   // an old host has already started a game: this ends it on their side
+  net = null; setTimeout(() => { try { n.close(); } catch (e) { } }, 400);
+  closeNet(); if (!demo) startDemo();
+  showMenu(lan ? 'mLan' : 'mOnline'); (lan ? lanText : onText)('Checking versions…'); sfx('err');
+  const t = await versionText(theirs, false, null);
+  if (!net) (lan ? lanText : onText)(t);
+}
+
+/* ---- host ---- */
 function hostMsg(d) {
   switch (d.t) {
-    case 'hello': if (running && !demo && mode === 'host' && !over) resumeHost(); else startHost(); break;
-    case 'cmd': if (mode === 'host' && W && !over) Sim.cmd(W, 1, d.c); break;
-    case 'bye': if (running && !demo && !over) { closeNet(); endGame(me, 'Victory', 'Your friend left the game.'); } break;
+    case 'hello': hostHello(d); break;
+    case 'cmd': if (peerIn && mode === 'host' && W && !over) Sim.cmd(W, 1, d.c); break;
+    case 'chat': if (peerIn) gotChat(1, d.s); break;
+    case 'ping': if (peerIn) gotPing(1, d.x, d.y); break;
+    case 'rematch': if (peerIn && over && !demo) { wantRematch[1] = true; endRematchUI(); sfx('join'); } break;
+    case 'bye': hostBye(); break;
   }
 }
+function hostHello(d) {
+  if (d.v !== VER) { refuse(d.v); return; }
+  names[0] = myName; names[1] = cleanName(d.name); peerIn = true;
+  if (running && !demo && mode === 'host' && !over) { resumeHost(); return; }
+  net.send(lobbyMsg()); sfx('join');
+  if (running && !demo && over) { wantRematch[1] = 'back'; endRematchUI(); return; }   // back after the game ended: they wait in the lobby for a rematch
+  lobText(esc(who(1)) + ' joined the room.'); renderLobby();
+}
+function resumeHost() { net.send({ t: 'resume', v: VER, seed: W.seed, map: W.map, tiles: tilesStr(), names }); lost = null; netWait(''); showMsg(who(1) + ' is back', 'ok'); sfx('done'); setLink(); }
+function hostDrop() {
+  if (running && !demo && mode === 'host' && !over) { if (!lost) { lost = { why: 'drop', at: performance.now() }; sfx('err'); } else lost.why = 'drop'; return; }   // in a match: wait up to 90 s for a rejoin
+  if (peerIn) friendGone(who(1) + ' disconnected.');
+}
+function hostBye() {
+  if (!peerIn) return;
+  if (running && !demo && mode === 'host' && !over) { peerIn = false; names[1] = ''; endGame(me, 'Victory', 'Your friend left the game.'); return; }
+  friendGone(who(1) + ' left the room.');
+}
+/* Host: the friend's seat is free again. The room stays open, so they can come back with the same code. */
+function friendGone(note) {
+  peerIn = false; wantRematch[1] = false; names[1] = '';
+  if (running && !demo && over) { endRematchUI(note); return; }
+  if (inLobby()) { lobText(esc(note) + (net && net.kind === 'p2p' && net.code ? ' The room is still open: they can join again with code <b>' + net.code + '</b>.' : '')); renderLobby(); }
+  chatShow();
+}
+
+/* ---- guest ---- */
 function guestMsg(d) {
+  const from = Number.isInteger(d.o) && d.o >= 0 && d.o < COL.length && d.o !== mySeat() ? d.o : 0;   // the host may pass on another player's message
   switch (d.t) {
-    case 'start': newGame({ mode: 'guest', seed: d.seed, map: d.map }); setLink(); break;
+    case 'lobby': if (d.v !== VER) versionFail(d.v); else guestLobby(d); break;
+    case 'start':
+      if (d.v !== VER) { versionFail(d.v); break; }
+      peerIn = true; if (Array.isArray(d.names)) names = d.names.map(cleanName);
+      newGame({ mode: 'guest', seed: d.seed, map: d.map }); setLink(); break;
     case 'resume': // also reaches a guest who reloaded the page and typed the same code again
+      if (d.v !== VER) { versionFail(d.v); break; }
+      peerIn = true; if (Array.isArray(d.names)) names = d.names.map(cleanName);
       if (mode !== 'guest' || !W || over || W.seed !== d.seed || W.map !== d.map) newGame({ mode: 'guest', seed: d.seed, map: d.map });
       for (let i = 0; i < N; i++) { const v = +d.tiles[i]; if (W.tiles[i] !== v) { W.tiles[i] = v; R.tile(i, v); } }
       snapQ = []; offs = []; lost = null; netWait(''); showMsg('Reconnected', 'ok'); setLink(); break;
     case 'snap': onSnap(d); break;
+    case 'chat': if (peerIn) gotChat(from, d.s); break;
+    case 'ping': if (peerIn) gotPing(from, d.x, d.y); break;
+    case 'old': versionFail(d.v); break;
     case 'full': if (!lost) { onText('That room already has two players.'); closeNet(); } break;   // while rejoining, keep trying: the host frees a silent seat after a few seconds
-    case 'bye': if (running && !demo && !over) { closeNet(); endGame(me, 'Victory', 'The host left the game.'); } break;
+    case 'bye': guestBye(); break;
   }
 }
-const offline = () => onText('Online play needs the web version: <a href="' + PAGES_URL + '" target="_blank" rel="noopener">' + PAGES_URL.replace('https://', '') + '</a>. This preview inside Claude cannot open connections to other computers.');
-$('bOnline').addEventListener('click', () => { initAudio(); showMenu('mOnline'); codeBox(null); onText(''); NET.loadPeer().catch(offline); });
+function guestLobby(d) {
+  const first = !peerIn; peerIn = true; lobbyMap = d.map || 'random'; if (Array.isArray(d.names)) names = d.names.map(cleanName);
+  if (running && !demo && !over) { toLobby('The host ended the last game while you were away.'); return; }
+  if (inLobby()) { renderLobby(); return; }   // the host picked another map
+  toLobby(running && !demo && over ? 'The host started a rematch. Waiting for them to press Start.' : 'You joined the room. Waiting for the host to start the match.');
+  if (first || over) sfx('join');
+}
+function guestDrop() {
+  if (running && mode === 'guest' && !over) { if (!lost) lost = { why: 'drop', at: performance.now() }; else lost.why = 'drop'; retryT = performance.now(); return; }   // in a match: rejoin by itself for 90 s
+  const wasIn = peerIn, ended = running && !demo && over; closeNet();
+  if (ended) { endRematchUI('The connection to the host was lost.'); return; }
+  showMenu('mOnline'); onText(wasIn ? 'The connection to the room closed. If your friend is still hosting, type the code again.' : 'The host closed the room.');
+}
+function guestBye() {
+  const lan = net && net.kind === 'lan', inGame = running && !demo && !over && mode === 'guest', ended = running && !demo && over;
+  peerIn = false;
+  if (lan) {   // the LAN server makes this browser the host next
+    if (inGame) endGame(me, 'Victory', 'The other player left the game.'); else if (ended) endRematchUI(); else lobText('The host left.');
+    return;
+  }
+  closeNet();
+  if (inGame) { endGame(me, 'Victory', 'The host left the game.'); return; }
+  if (ended) { endRematchUI('The host left.'); return; }
+  showMenu('mOnline'); onText('The host left the room.');
+}
+
+/* ---- rematch: the host takes both players back to the room, where they can change the map and press Start ---- */
+function endRematchUI(note) {
+  const can = inRoom() && peerIn && over && !demo, b = $('bRematch');
+  let t = note || '';
+  if (can) {
+    if (role === 'host') t = wantRematch[1] ? who(1) + (wantRematch[1] === 'back' ? ' is back in the room.' : ' wants a rematch.') + ' Press Rematch to go back to the room, pick the map and start.' : t || 'Rematch takes you and ' + who(1) + ' back to the room.';
+    else t = wantRematch[1] ? 'Waiting for ' + who(0) + ' to start the rematch…' : t || 'Press Rematch to ask ' + who(0) + ' for another game.';
+  }
+  b.hidden = !can; b.disabled = role === 'guest' && wantRematch[1]; b.classList.toggle('ask', role === 'host' && wantRematch[1]);
+  $('endR').textContent = t; $('endR').hidden = !t;
+}
+$('bRematch').addEventListener('click', () => {
+  if (!inRoom() || !peerIn || !over || demo) return; initAudio();
+  if (role === 'host') { net.send(lobbyMsg()); toLobby(esc(who(1)) + ' is in the room. Pick the map and press Start.'); }
+  else { wantRematch[1] = true; net.send({ t: 'rematch' }); endRematchUI(); }
+});
+
+/* ---- chat: Enter opens it, Enter sends, Esc closes. Lines fade after 12 s and come back while typing. ---- */
+function chatShow() {
+  const typing = !$('chatF').hidden, now = performance.now(); let any = false;
+  for (const l of chatLines) { const on = typing || now - l.t < 12000; if (l.el.hidden === on) l.el.hidden = !on; any = any || on; }
+  $('chat').hidden = !(any || typing);
+}
+function chatOpen() { if (!chatOn()) return; $('chatF').hidden = false; $('chatIn').value = ''; chatShow(); $('chatIn').focus(); }
+function chatClose() { if ($('chatF').hidden) return; $('chatF').hidden = true; const i = $('chatIn'); if (document.activeElement === i) i.blur(); chatShow(); }
+function addChat(o, s) {
+  const d = document.createElement('div'), b = document.createElement('b'); d.className = 'cl';
+  b.textContent = who(o) + ':'; b.style.color = (COL[o] || COL[0]).l; d.appendChild(b); d.appendChild(document.createTextNode(s));
+  $('chatLog').appendChild(d); chatLines.push({ el: d, t: performance.now() });
+  while (chatLines.length > 8) chatLines.shift().el.remove();
+  chatShow();
+}
+function clearChat() { for (const l of chatLines) l.el.remove(); chatLines = []; chatShow(); }
+const chatClean = s => String(s == null ? '' : s).replace(/\s+/g, ' ').trim().slice(0, 120);
+function sendChat(s) { if (!net || !net.ready() || !peerIn) { showMsg('Your friend is not connected right now', 'bad'); return; } net.send({ t: 'chat', s, o: mySeat() }); addChat(mySeat(), s); }
+function gotChat(o, s) { s = chatClean(s); if (!s) return; addChat(o, s); sfx('chat'); }
+$('chatF').addEventListener('submit', e => { e.preventDefault(); const s = chatClean($('chatIn').value); chatClose(); if (s) sendChat(s); });
+$('chatIn').addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); chatClose(); } e.stopPropagation(); });
+$('chatIn').addEventListener('blur', () => chatClose());
+
+/* ---- map pings: Option-click (Alt-click) on the map or the minimap ---- */
+const pingFrom = [];
+function sendPing(x, y) {
+  const now = performance.now(); if (now - pingAt < 600) return; pingAt = now;
+  x = clamp(x, 0, WPX) | 0; y = clamp(y, 0, WPX) | 0;
+  if (net && net.ready()) net.send({ t: 'ping', x, y, o: mySeat() });
+  addPing(mySeat(), x, y);
+}
+function gotPing(o, x, y) {
+  x = +x; y = +y; if (!isFinite(x) || !isFinite(y) || !running || demo) return;
+  const now = performance.now(); if (now - (pingFrom[o] || 0) < 300) return; pingFrom[o] = now;
+  addPing(o, clamp(x, 0, WPX), clamp(y, 0, WPX));
+}
+function addPing(o, x, y) { mapPings.push({ o, x, y, t0: performance.now() }); if (mapPings.length > 10) mapPings.shift(); sfx('ping'); drawMinimap(); }
+
+/* ---- online: host a room or join one by code. Events from a room that has since been closed (net !== n) are ignored. ---- */
+$('bOnline').addEventListener('click', () => { initAudio(); showMenu('mOnline'); onText(''); NET.loadPeer().catch(offline); });
 $('bOnBack').addEventListener('click', () => { closeNet(); codeBox(null); showMenu('mMain'); });
 $('bHost').addEventListener('click', () => {
-  closeNet(); codeBox(null); onText('Opening a room…');
-  net = NET.host({
-    code: c => { codeBox(c); onText('Send this code to your friend. They open <b>' + PAGES_URL.replace('https://', '') + '</b>, choose <b>Online with a room code</b> and type it in. The match starts as soon as they join.'); },
+  closeNet(); codeBox(null); initAudio();
+  let n = null;
+  n = NET.host({
+    code: c => { if (net !== n) return; codeBox(c); lobText('Send this code to your friend. They open <b>' + PAGES_URL.replace('https://', '') + '</b>, choose <b>Online with a room code</b> and type it in. You start the match once they have joined.'); renderLobby(); },
     connect: () => { },
-    data: hostMsg,
-    drop: () => { if (running && !demo && mode === 'host' && !over) { if (!lost) { lost = { why: 'drop', at: performance.now() }; sfx('err'); } else lost.why = 'drop'; } else onText('Your friend disconnected. The room is still open.'); },
-    error: t => { if (t === 'blocked' || t === 'missing') offline(); else onText(NET.ERR_TEXT[t] || 'Connection problem (' + esc(t) + ').'); },
+    data: d => { if (net === n) hostMsg(d); },
+    drop: () => { if (net === n) hostDrop(); },
+    error: t => { if (net !== n) return; if (t === 'blocked' || t === 'missing') { closeNet(); showMenu('mOnline'); offline(); } else lobText(NET.ERR_TEXT[t] || 'Connection problem (' + esc(t) + ').'); },
   });
+  net = n; role = 'host'; names = [myName, '']; peerIn = false;
+  toLobby('Opening a room…');
 });
 $('joinF').addEventListener('submit', e => {
   e.preventDefault(); initAudio();
   const c = NET.cleanCode($('joinCode').value); $('joinCode').value = c;
   if (c.length !== 4) { onText('Room codes have 4 letters.'); return; }
-  closeNet(); codeBox(null); onText('Connecting to room <b>' + c + '</b>…');
-  net = NET.join(c, {
-    connect: () => { if (running && mode === 'guest' && !over) net.send({ t: 'hello', rejoin: 1 }); else { net.send({ t: 'hello' }); onText('Connected. Starting the match…'); } },
-    data: guestMsg,
-    drop: () => { if (running && mode === 'guest' && !over) { if (!lost) lost = { why: 'drop', at: performance.now() }; else lost.why = 'drop'; retryT = performance.now(); } else onText('The host closed the room.'); },
-    error: t => { if (lost) return; if (t === 'blocked' || t === 'missing') offline(); else onText(NET.ERR_TEXT[t] || 'Connection problem (' + esc(t) + ').'); },
+  closeNet(); codeBox(c); onText('Connecting to room <b>' + c + '</b>…');
+  let n = null;
+  n = NET.join(c, {
+    connect: () => { if (net !== n) return; const back = running && mode === 'guest' && !over; n.send({ t: 'hello', v: VER, name: myName, rejoin: back ? 1 : 0 }); if (!back) onText('Connected. Joining the room…'); },
+    data: d => { if (net === n) guestMsg(d); },
+    drop: () => { if (net === n) guestDrop(); },
+    error: t => { if (net !== n || lost) return; if (t === 'blocked' || t === 'missing') { closeNet(); offline(); } else onText(NET.ERR_TEXT[t] || 'Connection problem (' + esc(t) + ').'); },
   });
+  net = n; role = 'guest'; names = ['', myName]; peerIn = false;
 });
 $('joinCode').addEventListener('input', e => { const v = NET.cleanCode(e.target.value); if (v !== e.target.value) e.target.value = v; });
-$('bNetEnd').addEventListener('click', () => { if (running && !over) { closeNet(); endGame(me, 'Victory', 'You ended the game while your friend was away.'); } });
+$('bStart').addEventListener('click', () => { initAudio(); startMatch(); });
+$('bLobBack').addEventListener('click', () => { const lan = net && net.kind === 'lan'; toMenu(lan ? 'mMain' : 'mOnline'); clearChat(); if (!lan) onText(''); });
+$('bNetEnd').addEventListener('click', () => { if (running && !over) { peerIn = false; endGame(me, 'Victory', 'You ended the game while your friend was away.'); } });
+
+/* ---- on this network: the LAN server relays between two browsers ---- */
 $('bLan').addEventListener('click', () => {
   initAudio(); showMenu('mLan');
   if (!window.LAN) { lanText('This page cannot open a connection between two computers by itself. One of you needs to run the small game server:<br><br>1. Save the file <code>emberhold-server.js</code> on a computer that has Node.js.<br>2. In Terminal, run <code>node emberhold-server.js</code><br>3. It prints an address such as <code>http://192.168.1.20:8080</code>. Both players open that address in a browser on the same Wi-Fi and choose this option again.'); return; }
-  lanText('Connecting to the game server…'); closeNet(); role = null;
-  net = NET.lan({
-    role: (r, urls) => { role = r; lanText(r === 'host' ? 'Waiting for the second player. On the other computer, open <code>' + esc((urls && urls[0]) || location.origin) + '</code> and choose <b>Two players on this network</b>.' : 'Connected. Starting the match…'); },
-    peer: on => { if (on && role === 'host') { const seed = (Math.random() * 1e9) | 0; net.send({ t: 'start', seed, map: mapPick }); newGame({ mode: 'host', seed, map: mapPick }); } else if (!on && running && !demo && !over) { showMsg('The other player left the game', 'bad'); endGame(me); } },
-    full: () => lanText('Two players are already connected to this server.'),
-    data: d => { if (d.t === 'start' && role === 'guest') newGame({ mode: 'guest', seed: d.seed, map: d.map }); else if (d.t === 'snap') onSnap(d); else if (d.t === 'cmd' && mode === 'host' && W) Sim.cmd(W, 1, d.c); else if (d.t === 'bye' && running && !demo && !over) endGame(me, 'Victory', 'Your friend left the game.'); },
-    drop: () => { if (running && !demo && !over && mode !== 'sp') { showMsg('Connection to the other player was lost', 'bad'); endGame(me); } else if (demo) lanText('Could not reach the game server. Check that it is still running.'); },
+  lanText('Connecting to the game server…'); closeNet();
+  let n = null;
+  n = NET.lan({
+    role: (r, urls) => { if (net === n) lanRole(r, urls); },
+    peer: on => { if (net === n) lanPeer(on); },
+    full: () => { if (net === n) lanText('Two players are already connected to this server.'); },
+    data: d => { if (net !== n) return; if (role === 'host') hostMsg(d); else if (role === 'guest') guestMsg(d); },
+    drop: () => { if (net === n) lanDrop(); },
   });
+  net = n;
 });
+function lanRole(r, urls) {
+  const was = role; role = r; lanUrl = (urls && urls[0]) || location.origin;
+  if (r === 'guest') { names = ['', myName]; peerIn = false; net.send({ t: 'hello', v: VER, name: myName }); lanText('Connected. Joining the game…'); return; }
+  names = [myName, '']; peerIn = false;   // the first browser on the server, or the one left behind when the host went away
+  if (running && !demo) { if (over) endRematchUI(); return; }   // a game in progress has already ended through peer(false)
+  toLobby((was === 'guest' ? 'The host left, so you are hosting now. ' : '') + 'On the other computer, open <code>' + esc(lanUrl) + '</code> and choose <b>Two players on this network</b>.');
+}
+function lanPeer(on) {
+  if (role === 'host') {
+    if (on) { if (inLobby()) lobText('The second player is connecting…'); return; }   // their hello follows
+    if (running && !demo && mode === 'host' && !over) { peerIn = false; names[1] = ''; showMsg('The other player left the game', 'bad'); endGame(me, 'Victory', 'The other player left the game.'); return; }
+    if (peerIn) friendGone(who(1) + ' left.');
+    return;
+  }
+  if (role === 'guest' && !on && peerIn) guestBye();   // the host went away: the server makes this browser the host next
+}
+function lanDrop() {   // the LAN server itself is gone
+  const inGame = running && !demo && !over && (mode === 'host' || mode === 'guest'), ended = running && !demo && over;
+  closeNet();
+  if (inGame) { showMsg('Lost contact with the game server', 'bad'); endGame(-1, 'Disconnected', 'Lost contact with the game server.'); return; }
+  if (ended) { endRematchUI(); return; }
+  showMenu('mLan'); lanText('Could not reach the game server. Check that it is still running.');
+}
+
 /* Online links: the host pauses and the guest waits while the other side is silent; a real drop is rejoined; after 90 s it's over. */
 function netCheck(now) {
   if (!running || demo || over || !net || net.kind !== 'p2p' || (mode !== 'host' && mode !== 'guest')) return;
@@ -657,15 +950,16 @@ function netCheck(now) {
   const left = Math.max(0, Math.ceil(90 - (now - lost.at) / 1000));
   if (mode === 'host') {
     netWait(lost.why === 'quiet' ? 'Your friend\'s connection stalled. Waiting for it to recover… ' + left + ' s' : 'Your friend\'s connection dropped. Waiting for them to rejoin with code ' + net.code + '… ' + left + ' s', true);
-    if (left <= 0) { closeNet(); endGame(me, 'Victory', 'Your friend did not come back.'); }
+    if (left <= 0) { peerIn = false; endGame(me, 'Victory', 'Your friend did not come back.'); }   // the room stays open: if they do come back, they can ask for a rematch
   } else {
     netWait('Connection to the host was lost. Reconnecting… ' + left + ' s', false);
     if (lost.why === 'drop' && now - retryT > 3000 && net.rejoin) { retryT = now; net.rejoin(); }
     if (left <= 0) { closeNet(); endGame(-1, 'Disconnected', 'The connection to the host could not be restored.'); }
   }
 }
-/* A host closing the tab takes the game with it, so tell the guest at once instead of leaving them waiting. */
-addEventListener('pagehide', () => { if (net && net.kind === 'p2p' && running && !demo && !over && mode === 'host') net.send({ t: 'bye' }); });
+/* A host closing the tab takes the room with it, so tell the guest at once instead of leaving them waiting.
+   A guest doesn't: the host keeps their seat for 90 s, so a reloaded tab can rejoin the match with the same code. */
+addEventListener('pagehide', () => { if (net && role === 'host') net.send({ t: 'bye' }); });
 /* Hosts keep the game running while their tab is in the background, so the guest doesn't freeze. */
 let hidT = 0;
 try {
@@ -675,14 +969,26 @@ try {
     if (!document.hidden || !running || mode !== 'host' || paused || over || lost || simHold) { hidT = 0; return; }
     const now = performance.now(); if (!hidT) { hidT = now; return; }
     acc += now - hidT; hidT = now; let n = 0; while (acc >= 50 && n < 10) { stepSim(); acc -= 50; n++; } if (n === 10) acc = 0;
+    last = now;   // the next visible frame doesn't count this time again
   };
 } catch (e) { }
 
 /* ---------- main loop ---------- */
 function frame(now) {
-  const dtm = Math.min(100, now - last || 16); last = now; const dt = dtm / 1000;
+  const raw = now - last || 16, dtm = Math.min(100, raw); last = now; const dt = dtm / 1000;
   if (running && W) {
-    if (mode !== 'guest') {
+    if (mode === 'host') {
+      /* An online host's game clock follows the wall clock even when frames come slowly, so a slow laptop doesn't slow the match for
+         both players. Up to 100 ms of simulation per frame, and at most a second of backlog; a gap of over 2 s (a frozen tab) isn't made up. */
+      if (!over && !simHold && !lost) {
+        acc += raw > 2000 ? 50 : raw;
+        const t0 = performance.now();
+        while (acc >= 50 && !over) { stepSim(); acc -= 50; if (performance.now() - t0 > 100) break; }
+        if (acc > 1000) acc = 1000;
+      }
+      alpha = over || lost ? 1 : Math.min(1, acc / 50);
+      netCheck(now);
+    } else if (mode !== 'guest') {   // single player and the menu backdrop: unchanged, the game slows down rather than skip ahead
       if (!paused && !over && !simHold && !lost) { acc += dtm; let n = 0; while (acc >= 50 && n < 4) { stepSim(); acc -= 50; n++; if (over) break; } if (n === 4) acc = 0; }
       alpha = paused || over || lost ? 1 : Math.min(1, acc / 50);
       netCheck(now);
@@ -711,6 +1017,7 @@ function frame(now) {
     drawOverlay();
     if (!demo) { updateHud(false); if ((now / 200 | 0) !== ((now - dtm) / 200 | 0)) drawMinimap(); }
   }
+  if (now - sideT > 1000) { sideT = now; if (running && !demo) sideLabel(); else if (inLobby()) renderLobby(); chatShow(); }   // link round trip, lobby seats, fading chat
   requestAnimationFrame(frame);
 }
 function boot() {
@@ -720,6 +1027,7 @@ function boot() {
   $('boot').hidden = true; window.__booted = 1;
   requestAnimationFrame(frame);
 }
-window.__game = { get W() { return W; }, get R() { return R; }, get net() { return net; }, get mode() { return mode; }, newGame, issue, centerOn, hold: v => { simHold = !!v; }, reveal: v => { reveal = !!v; updateFog(); }, advance: n => { for (let i = 0; i < n && !over; i++) stepSim(); }, state: () => ({ mode, me, over, sel, zoom: R.view.zoom, view: { x: R.view.x, z: R.view.z }, placing, paused }) };
+window.__game = { get W() { return W; }, get R() { return R; }, get net() { return net; }, get mode() { return mode; }, newGame, issue, centerOn, hold: v => { simHold = !!v; }, reveal: v => { reveal = !!v; updateFog(); }, advance: n => { for (let i = 0; i < n && !over; i++) stepSim(); }, state: () => ({ mode, me, over, sel, zoom: R.view.zoom, view: { x: R.view.x, z: R.view.z }, placing, paused }),
+  room: () => ({ role, peerIn, names: names.slice(), lobbyMap, wantRematch: wantRematch.slice(), version: VER, rtt: net && net.rtt ? net.rtt() : null, chat: chatLines.map(l => l.el.textContent), pings: mapPings.map(p => ({ o: p.o, x: p.x, y: p.y })) }) };
 setTimeout(boot, 30);
 })();

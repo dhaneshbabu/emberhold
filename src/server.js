@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 /* Emberhold LAN server: serves the game page and relays messages between two browsers on the same network.
+   The first browser hosts the room (lobby, map, Start); if it leaves, the other browser becomes the host.
    Usage: node emberhold-server.js [port]     No other files or packages are needed. */
 'use strict';
 const http = require('http'), crypto = require('crypto'), os = require('os');
@@ -59,14 +60,14 @@ server.on('upgrade', (req, socket) => {
   if (!seat.host) c.role = 'host'; else if (!seat.guest) c.role = 'guest';
   if (!c.role) { c.send({ t: 'full' }); setTimeout(() => c.close(), 200); return; }
   seat[c.role] = c; c.send({ t: 'role', role: c.role, urls: urls() });
-  console.log(c.role === 'host' ? 'First player connected (hosting).' : 'Second player connected. Starting the match.');
+  console.log(c.role === 'host' ? 'First player connected (hosting).' : 'Second player connected. The host can start the match.');
   if (seat.host && seat.guest) seat.host.send({ t: 'peer', on: true });
   socket.on('data', d => c.feed(d, msg => { const other = c.role === 'host' ? seat.guest : seat.host; if (other) other.send(msg); }));
   const gone = () => {
     if (seat[c.role] !== c) return; seat[c.role] = null; c.open = false;
     const other = c.role === 'host' ? seat.guest : seat.host;
-    console.log((c.role === 'host' ? 'Host' : 'Second player') + ' disconnected.');
-    if (other) { other.send({ t: 'peer', on: false }); if (c.role === 'host') { seat.guest = null; seat.host = other; other.role = 'host'; } }
+    console.log((c.role === 'host' ? 'Host' : 'Second player') + ' disconnected.' + (other && c.role === 'host' ? ' The other player is now the host.' : ''));
+    if (other) { other.send({ t: 'peer', on: false }); if (c.role === 'host') { seat.guest = null; seat.host = other; other.role = 'host'; other.send({ t: 'role', role: 'host', urls: urls() }); } }
   };
   socket.on('close', gone); socket.on('error', gone);
 });

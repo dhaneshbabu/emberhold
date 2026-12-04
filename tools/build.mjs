@@ -3,6 +3,7 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const rd = p => readFileSync(join(root, p), 'utf8');
@@ -13,6 +14,10 @@ let html = rd('src/template.html');
 html = put(html, '/*__SIM__*/', rd('src/sim.js').trimEnd());
 html = put(html, '/*__CLIENT__*/', CLIENT.map(rd).map(s => s.trimEnd()).join('\n\n'));
 if (html.includes('</script>', html.indexOf('<script type="module">') + 30) && html.split('</script>').length !== html.split('<script').length) throw new Error('unbalanced script tags');
+// The version is a fingerprint of the whole page, so any change gives a new one. Two browsers only play together when theirs match.
+if (html.split('__VERSION__').length !== 2) throw new Error('expected exactly one __VERSION__ placeholder');
+const version = createHash('sha256').update(html).digest('hex').slice(0, 8);
+html = put(html, '__VERSION__', version);
 writeFileSync(join(root, 'index.html'), html);
 
 if (existsSync(join(root, 'src/server.js'))) {
@@ -20,4 +25,4 @@ if (existsSync(join(root, 'src/server.js'))) {
   const srv = put(rd('src/server.js'), '"__PAGE__"', JSON.stringify(html));
   writeFileSync(join(root, 'server/emberhold-server.js'), srv);
 }
-console.log('built index.html', (html.length / 1024).toFixed(0) + ' KB,', html.split('\n').length, 'lines;', CLIENT.length, 'client modules');
+console.log('built index.html', (html.length / 1024).toFixed(0) + ' KB,', html.split('\n').length, 'lines;', CLIENT.length, 'client modules; version', version);

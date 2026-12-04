@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="emberhold-version" content="__VERSION__">
 <title>Emberhold Skirmish</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700;800&family=IM+Fell+English+SC&display=swap" rel="stylesheet">
@@ -136,6 +137,40 @@ table.stats th{color:var(--muted);font-weight:500;font-size:13px}
 #boot[hidden]{display:none}
 #boot h1{margin:4px 0 8px;font-family:var(--display);font-weight:400;font-size:56px;letter-spacing:.03em}
 #bootmsg{margin:0;color:var(--muted);font-size:17px;max-width:46ch}
+/* playing a friend: name, room lobby, rematch, chat, link round-trip time */
+.namer{display:flex;align-items:center;gap:10px;margin:0 0 10px}
+.namer label{color:var(--muted)}
+#myName{width:200px;font:500 16px var(--body);padding:5px 10px;background:#140f0a;color:var(--vellum);border:1px solid #6b5a3a;border-radius:3px;-webkit-user-select:text;user-select:text}
+#myName:focus{outline:2px solid var(--gold);outline-offset:1px}
+.seats{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:6px}
+.seat{display:flex;align-items:center;gap:10px;background:rgba(26,20,14,.92);border:1px solid #5c4a2e;border-radius:3px;padding:8px 12px;font-weight:700;font-size:16px}
+.seat i{flex:none;width:14px;height:14px;border-radius:2px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.5)}
+.seat small{font-weight:400;color:var(--muted);font-size:13.5px}
+.seat.wait{color:var(--muted);font-weight:500;border-style:dashed}
+.seat .ms{margin-left:auto;font-weight:500;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+#lobMapG{margin:0;font-weight:700;color:var(--vellum)}
+#lobMapG[hidden],#lobMaps[hidden],.choices[hidden]{display:none}
+#lobText{margin-top:12px}
+.big.go{border-left-color:var(--ok);margin-top:4px}
+.big:disabled{opacity:.5;cursor:default}
+.big:disabled:hover{background:rgba(26,20,14,.92);border-color:#5c4a2e}
+.plain.hot{border-color:var(--gold);color:#fff3c8}
+.plain.hot.ask{animation:pulse 1.2s ease-in-out infinite}
+#endR{margin:6px 0 0}
+#endR[hidden]{display:none}
+.rtt.mid{color:var(--warn)} .rtt.bad{color:var(--bad)}
+.ver{margin:14px 0 0;color:#7d715a;font-size:12.5px}
+#chat{position:absolute;right:14px;bottom:204px;z-index:21;width:min(380px,46vw);display:flex;flex-direction:column;align-items:flex-start;gap:3px;pointer-events:none}
+body.demo #chat{bottom:20px}
+#chat[hidden]{display:none}
+#chatLog{display:flex;flex-direction:column;align-items:flex-start;gap:3px;max-width:100%}
+.cl{background:rgba(12,9,6,.86);border:1px solid #4a3d28;border-radius:3px;padding:3px 9px;line-height:1.35;max-width:100%;overflow-wrap:anywhere}
+.cl[hidden]{display:none}
+.cl b{margin-right:6px}
+#chatF{width:100%;pointer-events:auto}
+#chatF[hidden]{display:none}
+#chatIn{width:100%;font:inherit;padding:5px 9px;background:#140f0a;color:var(--vellum);border:1px solid var(--gold-dk);border-radius:3px;-webkit-user-select:text;user-select:text}
+#chatIn:focus{outline:2px solid var(--gold);outline-offset:1px}
 @media (max-width:980px){ #info{display:none} .dock{justify-content:space-between} #bFull,#clock{display:none} }
 @media (prefers-reduced-motion:reduce){ .msg{animation-timing-function:step-end} }
 </style>
@@ -164,6 +199,7 @@ table.stats th{color:var(--muted);font-weight:500;font-size:13px}
 <div id="msgs"></div>
 <div id="pause" hidden>Paused</div>
 <div id="netWait" hidden><p id="netWaitT"></p><button class="plain" id="bNetEnd" hidden>End the game</button></div>
+<div id="chat" hidden><div id="chatLog" aria-live="polite"></div><form id="chatF" hidden autocomplete="off"><input id="chatIn" maxlength="120" spellcheck="false" aria-label="Chat message" placeholder="Message (Enter to send, Esc to close)"></form></div>
 
 <div id="bot" class="hud">
   <div class="dock">
@@ -188,6 +224,7 @@ table.stats th{color:var(--muted);font-weight:500;font-size:13px}
         <button class="big" data-diff="hard">Hard<small>Attacks from about 7 minutes with larger waves</small></button>
       </div>
       <h2>Play against a friend</h2>
+      <div class="namer"><label for="myName">Your name</label><input id="myName" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Shown to your friend"></div>
       <div class="choices"><button class="big" id="bOnline">Online with a room code<small>Host and share a 4-letter code, or join a friend's game</small></button><button class="big" id="bLan">Two players on this network<small>One of you runs the game server on a Mac or PC</small></button></div>
       <button class="plain" id="bHow">How to play</button>
     </div>
@@ -199,10 +236,20 @@ table.stats th{color:var(--muted);font-weight:500;font-size:13px}
     <div id="mOnline" hidden>
       <h2>Online with a room code</h2>
       <div class="choices"><button class="big" id="bHost">Host a game<small>You get a code to send to your friend</small></button></div>
-      <div id="codeBox" hidden><span>Room code</span><b id="codeV"></b></div>
       <form id="joinF" class="joinf"><label for="joinCode">Or join a friend's game</label><div class="jrow"><input id="joinCode" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD" aria-label="Room code"><button class="tb jgo" type="submit">Join</button></div></form>
       <p class="note" id="onText"></p>
       <button class="plain" id="bOnBack">Back</button>
+    </div>
+    <div id="mLobby" hidden>
+      <h2 id="lobH">Online room</h2>
+      <div id="codeBox" hidden><span>Room code</span><b id="codeV"></b></div>
+      <ul class="seats" id="seats"></ul>
+      <h2>Map</h2>
+      <div class="maps" id="lobMaps"><button class="mapb" data-map="random">Random</button><button class="mapb" data-map="grass">Grassland</button><button class="mapb" data-map="forest">Black Forest</button><button class="mapb" data-map="lakes">Lakes</button><button class="mapb" data-map="river">River</button></div>
+      <p id="lobMapG" hidden></p>
+      <p class="note" id="lobText"></p>
+      <div class="choices"><button class="big go" id="bStart" disabled>Start the match<small id="bStartS">Waiting for your friend to join</small></button></div>
+      <button class="plain" id="bLobBack">Leave the room</button>
     </div>
     <div id="mHow" hidden>
       <h2>How to play</h2>
@@ -218,10 +265,12 @@ table.stats th{color:var(--muted);font-weight:500;font-size:13px}
         <li>Spearmen beat Knights, Knights beat Archers and Swordsmen, Archers beat infantry, Swordsmen wreck buildings.</li>
         <li><b>Blacksmith</b> upgrades attack and armour. Advance to the <b>Castle Age</b> at the Town Center once you have two of Barracks, Archery Range, Stable and Blacksmith: it unlocks the Monastery, stronger Blacksmith upgrades, Pikemen, Long Swordsmen and Crossbowmen.</li>
         <li><b>Monks</b> heal wounded units near them. Right-click an enemy unit to convert it; afterwards the monk needs about 40 seconds to recover. Buildings and other monks can't be converted.</li>
-        <li><b>Maps:</b> Grassland, Black Forest (narrow roads through the woods), Lakes, and River (cross at the fords). Each game starts you in a random corner. Online, the host's map is used.</li>
+        <li><b>Maps:</b> Grassland, Black Forest (narrow roads through the woods), Lakes, and River (cross at the fords). Each game starts you in a random corner. Against a friend, the host picks the map in the room.</li>
         <li>You win when the enemy Town Center falls.</li>
-        <li><b>Online:</b> one player hosts and reads out the 4-letter code, the other joins with it. If either connection drops, the game pauses for up to 90 seconds while it reconnects. A friend who closed the tab can open the game again and type the same code.</li>
+        <li><b>Online:</b> one player hosts and reads out the 4-letter code, the other joins with it. The host sees who joined, picks the map and presses <b>Start</b>. When a game ends, <b>Rematch</b> takes you both back to the room. If either connection drops, the game pauses for up to 90 seconds while it reconnects. A friend who closed the tab can open the game again and type the same code.</li>
+        <li><b>With a friend:</b> press <b>Enter</b> to chat. <b>Option-click</b> (Alt-click on Windows) the map or the minimap to ping a spot: your friend sees it and hears a chime. The top bar shows how you're connected and the round trip to your friend in milliseconds.</li>
       </ul>
+      <p class="ver">Version <span id="verV"></span>. Online, both players need the same version: if they differ, the game says who should refresh the page.</p>
       <button class="plain" id="bHowBack">Back</button>
     </div>
   </div>
@@ -233,6 +282,8 @@ table.stats th{color:var(--muted);font-weight:500;font-size:13px}
     <h1 id="endT">Victory</h1>
     <p class="lede" id="endS"></p>
     <table class="stats" id="endStats"></table>
+    <p class="note" id="endR" hidden></p>
+    <button class="plain hot" id="bRematch" hidden>Rematch</button>
     <button class="plain" id="bAgain">Back to the menu</button>
     <button class="plain" id="bView">Look over the map</button>
   </div>
