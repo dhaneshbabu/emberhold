@@ -6,7 +6,7 @@ const NET = (() => {
 const PREFIX = 'emberhold-v1-', ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ', PEER_SRC = 'vendor/peerjs-1.5.5.min.js';
 /* The build stamps a fingerprint of the page into a meta tag. Both sides send it when they meet, and play only when it matches. */
 const VER_RE = /<meta name="emberhold-version" content="([^"]*)"/;
-const VER = (document.querySelector('meta[name="emberhold-version"]') || {}).content || 'dev';
+const VER = typeof document !== 'undefined' && (document.querySelector('meta[name="emberhold-version"]') || {}).content || 'dev';
 /* The version the site serves right now, read past every cache. It tells an out-of-date page apart from an up-to-date one; null if it can't be checked. */
 async function latestVersion() {
   try { const r = await fetch(location.pathname + '?check=' + Date.now(), { cache: 'no-store' }); if (!r.ok) return null; return (VER_RE.exec(await r.text()) || [])[1] || null; } catch (e) { return null; }
@@ -43,7 +43,33 @@ async function linkKind(conn) {
     return 'direct';
   } catch (e) { return 'unknown'; }
 }
-const LINK_TEXT = { lan: 'Direct over Wi-Fi', direct: 'Direct connection', relay: 'Relayed (may lag)', unknown: 'Connected' };
+const LINK_TEXT = { lan: 'Direct over Wi-Fi', server: 'Through the LAN server', direct: 'Direct connection', relay: 'Relayed (may lag)', unknown: 'Connected' };
+/* Links that stay inside the local network: the host sends snapshots twice as often on these. */
+const LOCAL = { lan: 1, server: 1 };
+
+/* The guest shows each snapshot a little after the host's clock says it happened, so snapshots that arrive unevenly still play smoothly.
+   How long it waits adapts to how unevenly they arrive: the lateness 95% of recent snapshots stay within, plus a 25 ms margin, from 40 ms
+   up to 500 ms. On a quiet local network that is about 40 ms; over a jittery internet link, or when a slow host sends snapshots in bursts,
+   it grows. It grows quickly and shrinks gently, so play doesn't lurch. at(k, now) gives the time (ms, the guest's clock) at which to show
+   the snapshot of host tick k that arrived at now. */
+function playback() {
+  const offs = [], lates = []; let delay = 110;
+  return {
+    get delay() { return delay; },
+    reset() { offs.length = 0; lates.length = 0; delay = 110; },
+    at(k, now) {
+      const hostT = k * 50, o = now - hostT;
+      let off = Infinity; for (const v of offs) if (v < off) off = v;
+      if (offs.length && Math.abs(o - off) > 1500) { offs.length = 0; lates.length = 0; off = Infinity; }   // the host paused or the guest froze: start the estimate over
+      offs.push(o); if (offs.length > 100) offs.shift(); if (o < off) off = o;
+      lates.push(o - off); if (lates.length > 100) lates.shift();
+      const s = lates.slice().sort((a, b) => a - b), p95 = s[Math.min(s.length - 1, Math.floor(s.length * .95))];
+      const target = Math.max(40, Math.min(500, p95 + 25));
+      delay += (target - delay) * (target > delay ? .5 : .04);
+      return hostT + off + delay;
+    },
+  };
+}
 const ERR_TEXT = { 'peer-unavailable': 'No game found with that code. Check the letters on your friend\'s screen.', network: 'Could not reach the matchmaking server. Check your internet connection.', 'server-error': 'The matchmaking server is not responding. Try again in a minute.', 'socket-error': 'Lost contact with the matchmaking server.', 'socket-closed': 'Lost contact with the matchmaking server.', 'browser-incompatible': 'This browser cannot make peer-to-peer connections.', timeout: 'Your friend\'s game did not answer. Check the code and try again.', blocked: 'Online play needs the web version of Emberhold.', missing: 'Online play needs the web version of Emberhold.' };
 
 /* Messages travel as JSON text over a 'raw' channel: PeerJS's own JSON mode refuses anything over 16 KB, which a big battle could reach.
@@ -157,10 +183,10 @@ function join(codeIn, h) {
    h: { role(r, urls), peer(on), full(), data(msg), drop() } */
 function lan(h) {
   let ws = null, closed = false, role = null;
-  try { ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host); } catch (e) { setTimeout(() => h.drop(), 0); return { kind: 'lan', ready: () => false, send() { }, close() { }, link: async () => 'lan', rtt: () => null }; }
+  try { ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host); } catch (e) { setTimeout(() => h.drop(), 0); return { kind: 'lan', ready: () => false, send() { }, close() { }, link: async () => 'server', rtt: () => null }; }
   const meter = rttMeter(), out = m => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); };
   const iv = setInterval(() => out({ t: 'hb', s: Math.round(performance.now()) }), HB);   // the server drops it while nobody else is connected
-  const S = { kind: 'lan', get role() { return role; }, ready: () => ws && ws.readyState === 1, send: out, link: async () => 'lan', rtt: () => meter.get(), close: () => { closed = true; clearInterval(iv); try { ws.onclose = null; ws.close(); } catch (e) { } } };
+  const S = { kind: 'lan', get role() { return role; }, ready: () => ws && ws.readyState === 1, send: out, link: async () => 'server', rtt: () => meter.get(), close: () => { closed = true; clearInterval(iv); try { ws.onclose = null; ws.close(); } catch (e) { } } };
   ws.onmessage = m => {
     let d; try { d = JSON.parse(m.data); } catch (e) { return; }
     if (d.t === 'hb') { if (typeof d.s === 'number') out({ t: 'hp', s: d.s }); return; }
@@ -170,5 +196,6 @@ function lan(h) {
   ws.onclose = () => { clearInterval(iv); if (!closed) h.drop(); };
   return S;
 }
-return { host, join, lan, cleanCode, LINK_TEXT, ERR_TEXT, loadPeer, VER, latestVersion };
+return { host, join, lan, cleanCode, LINK_TEXT, LOCAL, ERR_TEXT, loadPeer, VER, latestVersion, playback };
 })();
+if (typeof module !== 'undefined' && module.exports) module.exports = NET;   // for the Node tests; in the page this file is part of a module script

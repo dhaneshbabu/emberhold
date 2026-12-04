@@ -60,8 +60,11 @@ try {
   const rate = await A.page.evaluate(() => new Promise(r => { const W = window.__game.W, k0 = W.tick, t0 = performance.now(); setTimeout(() => r((W.tick - k0) / ((performance.now() - t0) / 1000)), 6000); }));
   const fps = await A.page.evaluate(() => new Promise(r => { let n = 0; const t0 = performance.now(); const f = () => { n++; if (performance.now() - t0 < 3000) requestAnimationFrame(f); else r(n / ((performance.now() - t0) / 1000)); }; requestAnimationFrame(f); }));
   ok(rate > 17, 'host simulation runs at ' + rate.toFixed(1) + ' ticks/s (full speed is 20) while drawing ' + fps.toFixed(1) + ' fps');
-  const snapsPerSec = await B.page.evaluate(() => new Promise(r => { const W = window.__game.W, k0 = W.tick; setTimeout(() => r((W.tick - k0) / 2 / 4), 4000); }));
-  console.log('  guest world advances ~' + snapsPerSec.toFixed(1) + ' snapshots/s (10 at full speed)');
+  // Both tabs share this computer, so the link counts as local: the host sends a snapshot every tick, and the guest's delay adapts
+  await A.page.waitForFunction(() => window.__game.room().snapEvery === 1, null, { timeout: 30000 });
+  const sps = await B.page.evaluate(() => new Promise(r => { const n0 = window.__game.room().snaps, t0 = performance.now(); setTimeout(() => r((window.__game.room().snaps - n0) / ((performance.now() - t0) / 1000)), 5000); }));
+  const pd = (await room(B)).playDelay;
+  ok(sps > 15 && pd >= 40 && pd <= 500, 'local link: guest receives ' + sps.toFixed(1) + ' snapshots/s (20 at full speed); its playback delay adapted to ' + pd + ' ms for this host\'s bursts');
 
   // Link type and round trip in the top bar
   await A.page.waitForFunction(() => /\d+ ms/.test(document.getElementById('side').textContent), null, { timeout: 30000 });

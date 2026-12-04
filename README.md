@@ -58,7 +58,9 @@ The game is a single HTML page with no build step at runtime. The page is assemb
 
 Three.js 0.160 loads from jsDelivr. PeerJS 1.5.5 is bundled in `vendor/`, because the online mode needs it from the same site.
 
-In online games the host's browser runs the simulation. Ten times a second it sends a snapshot of every unit and building to the guest, and the guest sends back its orders. The guest plays snapshots about 110 ms behind the host's clock, which keeps movement smooth when packets arrive unevenly. The host's game clock follows the wall clock even when its frame rate drops, so a slow laptop doesn't slow the match down for both players.
+In online games the host's browser runs the simulation and sends the guest a snapshot of every unit and building: 20 times a second when both browsers are on the same network, 10 times a second over the internet. The guest sends back its orders. The guest plays snapshots a little behind the host's clock so that movement stays smooth when they arrive unevenly; how far behind adapts to how unevenly they arrive, from about 40 ms on a quiet home network to a few hundred when the link is jittery or the host's frame rate drops. The host's game clock follows the wall clock even when its frame rate drops, so a slow laptop doesn't slow the match down for both players.
+
+On the same Wi-Fi, *Online with a room code* connects the two browsers directly inside your home network (the top bar says *Direct over Wi-Fi*): the internet is only used for the first handshake. *Relayed* appears only when the browsers can't reach each other directly, typically when the players are on different internet connections and a provider shares one public address among many customers (carrier-grade NAT, common on mobile data). Wi-Fi networks that stop devices from seeing each other, such as many guest networks, block same-network play altogether.
 
 The build stamps a version (a fingerprint of the whole page) into a meta tag. Both browsers send it when they meet; on a mismatch, each one fetches the live page past the cache to find out which side is out of date.
 
@@ -70,6 +72,7 @@ node tests/gameplay.cjs     # farms, group movement, town bell, snapshots
 node tests/batch2.cjs       # research, Castle Age, upgrades, monks, snapshots, 600 generated maps
 node tests/ai-timing.cjs    # when the AI launches its first attack on each difficulty
 node tests/ai-behaviour.cjs hard 4 28   # what the AI does over long games: age, research, monks, raids, bells
+node tests/playback.cjs     # the guest's adaptive snapshot delay on made-up local, internet, bursty and stalled links
 ```
 
 The browser tests drive headless Chrome with Playwright, using SwiftShader for WebGL. They expect `three@0.160.0`, `peerjs@1.5.5` and `peer@1.0.2` installed from npm, and the paths at the top of `tools/pw.mjs` point to them:

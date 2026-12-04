@@ -23,7 +23,10 @@ const mouse = { x: 0, y: 0, wx: 0, wy: 0, in: false, down: false, sx: 0, sy: 0, 
 const keys = {};
 const vis = new Uint8Array(N), expl = new Uint8Array(N);
 const PAGES_URL = 'https://dhaneshbabu.github.io/emberhold/';
-let net = null, lost = null, retryT = 0, snapQ = [], offs = [], lastPlay = 0, linkText = '', leaving = false;
+let net = null, lost = null, retryT = 0, snapQ = [], lastPlay = 0, linkText = '', leaving = false;
+/* Snapshot timing: the host sends one every snapEvery ticks (1 on a local link, 2 over the internet); the guest plays them through an
+   adaptive delay (NET.playback) and moves units between two snapshots over snapGap ms, the host time between them. */
+let snapEvery = 2, snapGap = 100, lastK = -1, snapN = 0; const play = NET.playback();
 let ghosts = new Map(), pings = [], lastAlert = null, role = null, netEv = [], netTc = [], idleIdx = 0, soundOn = true, rallyNow = [];
 /* A room with a friend: role is 'host' or 'guest' while in one. Seat 0 (Blue) is the host, seat 1 (Red) the guest. peerIn: the friend is in the room
    (host: they said hello with the same version; guest: the host let us in). names come from the host. */
@@ -120,7 +123,7 @@ function updateFog() {
 function newGame(o) {
   mode = o.mode; demo = mode === 'demo'; me = mode === 'guest' ? 1 : 0; reveal = demo; paused = false; over = false;
   sel = []; selSet = new Set(); groups = {}; placing = null; cmdMode = null; pings = []; mapPings = []; ghosts = new Map(); netEv = []; netTc = []; lastAlert = null; needCenter = false; demoAim = null;
-  snapQ = []; offs = []; lastPlay = 0; lost = null; netWait(''); wantRematch = [false, false]; $('bQuit').textContent = 'Leave game'; quitArmed = 0;
+  snapQ = []; play.reset(); lastPlay = 0; lastK = -1; snapGap = 100; lost = null; netWait(''); wantRematch = [false, false]; $('bQuit').textContent = 'Leave game'; quitArmed = 0;
   vis.fill(reveal ? 1 : 0); expl.fill(reveal ? 1 : 0);
   if (mode === 'guest') { W = Sim.mirror(o.seed, o.map); needCenter = true; }
   else {
@@ -149,7 +152,7 @@ function sideLabel() {
   }
   if (h !== sideSig) { sideSig = h; $('side').innerHTML = h; }
 }
-function closeNet() { if (net) { const n = net; net = null; try { n.close(); } catch (e) { } } linkText = ''; role = null; peerIn = false; chatClose(); chatShow(); }
+function closeNet() { if (net) { const n = net; net = null; try { n.close(); } catch (e) { } } linkText = ''; snapEvery = 2; role = null; peerIn = false; chatClose(); chatShow(); }
 /* Leaving tells the friend at once (bye) instead of letting them wait for the link to time out. */
 function toMenu(panel) {
   if (net) { try { net.send({ t: 'bye' }); } catch (e) { } const n = net; net = null; setTimeout(() => { try { n.close(); } catch (e) { } }, 300); }
@@ -194,21 +197,22 @@ function stepSim() {
   if (W.events.length) { for (const ev of W.events) onEvent(ev); if (mode === 'host') netEv.push(...W.events); W.events.length = 0; }
   if (W.tchg.length) { for (const c of W.tchg) R.tile(c[0], c[1]); if (mode === 'host') netTc.push(...W.tchg); W.tchg.length = 0; }
   if (W.tick % 5 === 0) updateFog();
-  // A snapshot every other tick, and always on the tick the game ends: the host stops stepping then, and the guest learns the result from it.
-  if (mode === 'host' && (W.tick % 2 === 0 || W.winner >= 0)) { if (net && net.ready()) { const s = Sim.snapshot(W); s.t = 'snap'; s.ev = netEv; s.tc = netTc; net.send(s); } netEv = []; netTc = []; }
+  // A snapshot every tick on a local link and every other tick over the internet; always on the tick the game ends, since the host stops stepping then.
+  if (mode === 'host' && (W.tick % snapEvery === 0 || W.winner >= 0)) { if (net && net.ready()) { const s = Sim.snapshot(W); s.t = 'snap'; s.ev = netEv; s.tc = netTc; net.send(s); } netEv = []; netTc = []; }
   if (W.winner >= 0) endGame(W.winner);
 }
-/* The guest plays snapshots back on the host's own clock, about 110 ms behind, so uneven arrival doesn't make units stutter. */
+/* The guest plays snapshots back on the host's own clock, a little behind it (see NET.playback), so uneven arrival doesn't make units stutter. */
 function onSnap(s) {
   if (mode !== 'guest' || !W) return;
-  const now = performance.now(), hostT = s.k * 50; offs.push(now - hostT); if (offs.length > 50) offs.shift();
-  let off = Infinity; for (const v of offs) if (v < off) off = v;
-  s.playAt = hostT + off + 110; snapQ.push(s);
-  if (snapQ.length > 12) while (snapQ.length > 3) applySnap(snapQ.shift(), now);
+  const now = performance.now(); snapN++;
+  s.playAt = play.at(s.k, now); snapQ.push(s);
+  if (snapQ.length > 30) while (snapQ.length > 3) applySnap(snapQ.shift(), now);   // a hidden or frozen tab catches up
 }
 function playSnaps(now) { while (snapQ.length && snapQ[0].playAt <= now) applySnap(snapQ.shift(), now); }
 function applySnap(s, now) {
-  const a = Math.min(1, Math.max(0, (now - lastPlay) / 100)); lastPlay = Math.max(s.playAt || now, lastPlay); snapAt = lastPlay;
+  const a = Math.min(1, Math.max(0, (now - lastPlay) / snapGap));   // how far units had got towards the previous snapshot
+  snapGap = lastK >= 0 && s.k > lastK ? Math.min(250, (s.k - lastK) * 50) : 100; lastK = s.k;
+  lastPlay = Math.max(s.playAt || now, lastPlay); snapAt = lastPlay;
   for (const c of s.tc || []) { W.tiles[c[0]] = c[1]; R.tile(c[0], c[1]); }
   Sim.applySnapshot(W, s, a);
   for (const ev of s.ev || []) onEvent(ev);
@@ -658,7 +662,7 @@ function lanText(html) { $('lanText').innerHTML = html; }
 function onText(html) { $('onText').innerHTML = html; }
 function lobText(html) { $('lobText').innerHTML = html || ''; }
 function codeBox(c) { $('codeBox').hidden = !c; $('codeV').textContent = c || ''; }
-function setLink() { if (!net) return; setTimeout(async () => { if (!net) return; linkText = NET.LINK_TEXT[await net.link()] || ''; sideLabel(); }, 1800); }
+function setLink() { if (!net) return; setTimeout(async () => { if (!net) return; const k = await net.link(); linkText = NET.LINK_TEXT[k] || ''; snapEvery = NET.LOCAL[k] ? 1 : 2; sideLabel(); }, 1800); }
 const tilesStr = () => { let t = ''; for (let i = 0; i < N; i++) t += W.tiles[i]; return t; };
 const rttText = () => { const v = net && net.rtt && net.ready() ? net.rtt() : null; return v == null ? '' : Math.round(v) + ' ms'; };
 const offline = () => onText('Online play needs the web version: <a href="' + PAGES_URL + '" target="_blank" rel="noopener">' + PAGES_URL.replace('https://', '') + '</a>. This preview inside Claude cannot open connections to other computers.');
@@ -777,7 +781,7 @@ function guestMsg(d) {
       peerIn = true; if (Array.isArray(d.names)) names = d.names.map(cleanName);
       if (mode !== 'guest' || !W || over || W.seed !== d.seed || W.map !== d.map) newGame({ mode: 'guest', seed: d.seed, map: d.map });
       for (let i = 0; i < N; i++) { const v = +d.tiles[i]; if (W.tiles[i] !== v) { W.tiles[i] = v; R.tile(i, v); } }
-      snapQ = []; offs = []; lost = null; netWait(''); showMsg('Reconnected', 'ok'); setLink(); break;
+      snapQ = []; play.reset(); lastK = -1; lost = null; netWait(''); showMsg('Reconnected', 'ok'); setLink(); break;
     case 'snap': onSnap(d); break;
     case 'chat': if (peerIn) gotChat(from, d.s); break;
     case 'ping': if (peerIn) gotPing(from, d.x, d.y); break;
@@ -993,7 +997,7 @@ function frame(now) {
       alpha = paused || over || lost ? 1 : Math.min(1, acc / 50);
       netCheck(now);
     } else {
-      playSnaps(now); alpha = Math.min(1, Math.max(0, (now - snapAt) / 100));
+      playSnaps(now); alpha = Math.min(1, Math.max(0, (now - snapAt) / snapGap));
       netCheck(now);
     }
     if (demo) {
@@ -1028,6 +1032,6 @@ function boot() {
   requestAnimationFrame(frame);
 }
 window.__game = { get W() { return W; }, get R() { return R; }, get net() { return net; }, get mode() { return mode; }, newGame, issue, centerOn, hold: v => { simHold = !!v; }, reveal: v => { reveal = !!v; updateFog(); }, advance: n => { for (let i = 0; i < n && !over; i++) stepSim(); }, state: () => ({ mode, me, over, sel, zoom: R.view.zoom, view: { x: R.view.x, z: R.view.z }, placing, paused }),
-  room: () => ({ role, peerIn, names: names.slice(), lobbyMap, wantRematch: wantRematch.slice(), version: VER, rtt: net && net.rtt ? net.rtt() : null, chat: chatLines.map(l => l.el.textContent), pings: mapPings.map(p => ({ o: p.o, x: p.x, y: p.y })) }) };
+  room: () => ({ role, peerIn, names: names.slice(), lobbyMap, wantRematch: wantRematch.slice(), version: VER, rtt: net && net.rtt ? net.rtt() : null, snapEvery, snaps: snapN, playDelay: Math.round(play.delay), chat: chatLines.map(l => l.el.textContent), pings: mapPings.map(p => ({ o: p.o, x: p.x, y: p.y })) }) };
 setTimeout(boot, 30);
 })();

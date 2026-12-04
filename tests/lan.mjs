@@ -41,7 +41,8 @@ try {
   await B.page.keyboard.insertText('over the network'); await B.page.keyboard.press('Enter');
   await A.page.waitForFunction(() => window.__game.room().chat.includes('Ben:over the network'), null, { timeout: 20000 });
   await A.page.waitForFunction(() => /\d+ ms/.test(document.getElementById('side').textContent), null, { timeout: 20000 });
-  ok(true, 'chat through the relay; host shows "' + await text(A, 'side') + '"');
+  const sps = await B.page.evaluate(() => new Promise(r => { const n0 = window.__game.room().snaps, t0 = performance.now(); setTimeout(() => r((window.__game.room().snaps - n0) / ((performance.now() - t0) / 1000)), 5000); }));
+  ok(/Through the LAN server · \d+ ms/.test(await text(A, 'side')) && sps > 15, 'chat through the relay; host shows "' + await text(A, 'side') + '"; guest receives ' + sps.toFixed(1) + ' snapshots/s');
   await A.page.evaluate(() => { const g = window.__game; g.hold(true); if (g.W.tick % 2 === 1) g.advance(1); g.W.winner = 1; g.advance(1); g.hold(false); });   // ends on an odd tick
   await B.page.waitForFunction(() => !document.getElementById('end').hidden && !document.getElementById('bRematch').hidden, null, { timeout: 30000 });
   await A.page.waitForFunction(() => !document.getElementById('end').hidden, null, { timeout: 30000 });
