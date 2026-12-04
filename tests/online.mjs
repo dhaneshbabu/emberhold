@@ -46,14 +46,25 @@ try {
   await A.page.evaluate(() => document.querySelector('#lobMaps [data-map="lakes"]').click());
   await B.page.waitForFunction(() => /Lakes/.test(document.getElementById('lobMapG').textContent), null, { timeout: 60000 });
   ok(true, 'guest sees the host change the map: "' + await text(B, 'lobMapG') + '"');
+  // The room's layout: the guest's picture and backdrop show the host's seed for the picked map, and the match starts on it
+  const lay = async () => { const a = await room(A), b = await room(B); return { hostSeed: a.seeds.lakes, guestSeed: b.lobbySeed, a: a.demoSig, b: b.demoSig, wa: await A.page.evaluate(() => window.__game.W.seed), wb: await B.page.evaluate(() => window.__game.W.seed) }; };
+  await B.page.waitForFunction(s => window.__game.room().demoSig === s, 'lakes:' + (await room(A)).seeds.lakes, { timeout: 120000 });
+  const L1 = await lay();
+  ok(L1.hostSeed === L1.guestSeed && L1.a === 'lakes:' + L1.hostSeed && L1.a === L1.b && L1.wa === L1.wb, 'both tabs show the same Lakes layout in the backdrop (seed ' + L1.hostSeed + ')');
+  ok(await B.page.evaluate(s => window.__game.room().lobbySeed === s, L1.hostSeed) && await B.page.evaluate(() => { const c = document.querySelector('#lobMapG canvas'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 200) n++; return n / (c.width * c.height) > .4; }) && await B.page.evaluate(() => !!document.querySelector('#lobMapG canvas').offsetParent), 'the guest sees the host\'s map picture in the room');
+  await shot(A, 'lobby-lakes-host'); await shot(B, 'lobby-lakes-guest');
   await A.page.evaluate(() => document.querySelector('#lobMaps [data-map="grass"]').click());
   await B.page.waitForFunction(() => /Grassland/.test(document.getElementById('lobMapG').textContent), null, { timeout: 60000 });
+  const roomSeed = (await room(A)).seeds.grass;
+  await B.page.waitForFunction(s => window.__game.room().lobbySeed === s, roomSeed, { timeout: 60000 });
   await sleep(1500);
   ok(await A.page.evaluate(() => window.__game.mode) === 'demo' && await B.page.evaluate(() => window.__game.mode) === 'demo', 'nothing starts until the host presses Start');
   await click(A, 'bStart');
   await A.page.waitForFunction(() => window.__game.mode === 'host', null, { timeout: 120000 });
   await B.page.waitForFunction(() => window.__game.mode === 'guest' && window.__game.W.ents.size > 5, null, { timeout: 180000 });
   ok(await A.page.evaluate(() => window.__game.W.map) === 'grass', 'match started on both tabs, on Grassland');
+  ok(await A.page.evaluate(() => window.__game.W.seed) === roomSeed && await B.page.evaluate(() => window.__game.W.seed) === roomSeed, 'both tabs started on the seed the room showed (' + roomSeed + ')');
+  ok((await room(A)).seeds.grass !== roomSeed, 'the host rolled fresh land for a rematch on Grassland');
   const seed1 = await A.page.evaluate(() => window.__game.W.seed);
 
   // The host's game clock keeps up with the wall clock although SwiftShader draws under 2 frames a second

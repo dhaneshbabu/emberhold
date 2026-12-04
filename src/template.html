@@ -91,7 +91,7 @@ body.demo .hud,body.demo #msgs{display:none !important}
 
 .overlay{position:absolute;inset:0;z-index:20;display:flex;align-items:center;background:linear-gradient(90deg,rgba(11,10,8,.94) 0,rgba(11,10,8,.82) 34%,rgba(11,10,8,.15) 70%,rgba(11,10,8,0) 100%);overflow:auto}
 .overlay[hidden]{display:none}
-.mpanel{width:min(470px,100%);margin-left:clamp(16px,7vw,110px);padding:24px 16px}
+.mpanel{width:min(530px,100%);margin-left:clamp(16px,7vw,110px);padding:24px 16px}
 .kicker{margin:0;color:var(--gold);font-weight:700;letter-spacing:.16em;text-transform:uppercase;font-size:12px}
 .mpanel h1{margin:2px 0 6px;font-family:var(--display);font-weight:400;font-size:clamp(50px,7.5vw,84px);line-height:.95;letter-spacing:.02em;color:var(--vellum);text-shadow:0 3px 0 #000,0 0 30px rgba(214,171,79,.25);text-wrap:balance}
 .lede{margin:0 0 22px;font-size:18px;line-height:1.4;color:#d8cdb2;max-width:40ch}
@@ -100,8 +100,10 @@ body.demo .hud,body.demo #msgs{display:none !important}
 .big{flex:1 1 130px;text-align:left;background:rgba(26,20,14,.92);border:1px solid #5c4a2e;border-left:3px solid var(--gold);border-radius:3px;padding:10px 12px;font-weight:800;font-size:17px}
 .big small{display:block;font-weight:400;font-size:13.5px;color:var(--muted);margin-top:2px;line-height:1.3}
 .big:hover{background:rgba(44,34,22,.95);border-color:var(--gold)}
-.maps{display:flex;gap:6px;flex-wrap:wrap}
-.mapb{background:rgba(26,20,14,.92);border:1px solid #5c4a2e;border-radius:3px;padding:6px 11px;font-weight:700;font-size:14.5px;color:#d8cdb2}
+.maps{display:flex;gap:6px}
+.mapb{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;gap:4px;background:rgba(26,20,14,.92);border:1px solid #5c4a2e;border-radius:3px;padding:5px 3px 5px;font-weight:700;font-size:13.5px;line-height:1.15;color:#d8cdb2;text-align:center}
+.mapb span{white-space:nowrap}
+.pv{display:block;width:100%;max-width:120px;height:auto;aspect-ratio:2/1}
 .mapb:hover{border-color:var(--gold)}
 .mapb.on{border-color:var(--gold);background:rgba(70,54,30,.95);color:var(--vellum);box-shadow:inset 0 -2px 0 var(--gold)}
 #age{color:var(--gold);font-weight:700;letter-spacing:.02em}
@@ -148,7 +150,8 @@ table.stats th{color:var(--muted);font-weight:500;font-size:13px}
 .seat small{font-weight:400;color:var(--muted);font-size:13.5px}
 .seat.wait{color:var(--muted);font-weight:500;border-style:dashed}
 .seat .ms{margin-left:auto;font-weight:500;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
-#lobMapG{margin:0;font-weight:700;color:var(--vellum)}
+#lobMapG{margin:0;display:flex;align-items:center;gap:14px;font-weight:700;color:var(--vellum)}
+#lobMapG .pv{width:168px;flex:none;background:rgba(26,20,14,.92);border:1px solid #5c4a2e;border-radius:3px;padding:6px}
 #lobMapG[hidden],#lobMaps[hidden],.choices[hidden]{display:none}
 #lobText{margin-top:12px}
 .big.go{border-left-color:var(--ok);margin-top:4px}
@@ -216,7 +219,7 @@ body.demo #chat{bottom:20px}
     <div id="mMain">
       <p class="lede">Gather, build, raise an army, and burn the enemy Town Center before they burn yours.</p>
       <h2>Map</h2>
-      <div class="maps" id="maps"><button class="mapb" data-map="random">Random</button><button class="mapb" data-map="grass">Grassland</button><button class="mapb" data-map="forest">Black Forest</button><button class="mapb" data-map="lakes">Lakes</button><button class="mapb" data-map="river">River</button></div>
+      <div class="maps" id="maps"><button class="mapb" data-map="random"><canvas class="pv" width="200" height="100" aria-hidden="true"></canvas><span>Random</span></button><button class="mapb" data-map="grass"><canvas class="pv" width="200" height="100" aria-hidden="true"></canvas><span>Grassland</span></button><button class="mapb" data-map="forest"><canvas class="pv" width="200" height="100" aria-hidden="true"></canvas><span>Black Forest</span></button><button class="mapb" data-map="lakes"><canvas class="pv" width="200" height="100" aria-hidden="true"></canvas><span>Lakes</span></button><button class="mapb" data-map="river"><canvas class="pv" width="200" height="100" aria-hidden="true"></canvas><span>River</span></button></div>
       <h2>Play against the computer</h2>
       <div class="choices">
         <button class="big" data-diff="easy">Easy<small>Leaves you alone for about 13 minutes, then light raids</small></button>
@@ -245,8 +248,8 @@ body.demo #chat{bottom:20px}
       <div id="codeBox" hidden><span>Room code</span><b id="codeV"></b></div>
       <ul class="seats" id="seats"></ul>
       <h2>Map</h2>
-      <div class="maps" id="lobMaps"><button class="mapb" data-map="random">Random</button><button class="mapb" data-map="grass">Grassland</button><button class="mapb" data-map="forest">Black Forest</button><button class="mapb" data-map="lakes">Lakes</button><button class="mapb" data-map="river">River</button></div>
-      <p id="lobMapG" hidden></p>
+      <div class="maps" id="lobMaps"><button class="mapb" data-map="random"><canvas class="pv" width="200" height="100" aria-hidden="true"></canvas><span>Random</span></button><button class="mapb" data-map="grass"><canvas class="pv" width="200" height="100" aria-hidden="true"></canvas><span>Grassland</span></button><button class="mapb" data-map="forest"><canvas class="pv" width="200" height="100" aria-hidden="true"></canvas><span>Black Forest</span></button><button class="mapb" data-map="lakes"><canvas class="pv" width="200" height="100" aria-hidden="true"></canvas><span>Lakes</span></button><button class="mapb" data-map="river"><canvas class="pv" width="200" height="100" aria-hidden="true"></canvas><span>River</span></button></div>
+      <div id="lobMapG" hidden><canvas class="pv" width="336" height="168" aria-hidden="true"></canvas><span id="lobMapGT"></span></div>
       <p class="note" id="lobText"></p>
       <div class="choices"><button class="big go" id="bStart" disabled>Start the match<small id="bStartS">Waiting for your friend to join</small></button></div>
       <button class="plain" id="bLobBack">Leave the room</button>

@@ -30,7 +30,7 @@ let snapEvery = 2, snapGap = 100, lastK = -1, snapN = 0; const play = NET.playba
 let ghosts = new Map(), pings = [], lastAlert = null, role = null, netEv = [], netTc = [], idleIdx = 0, soundOn = true, rallyNow = [];
 /* A room with a friend: role is 'host' or 'guest' while in one. Seat 0 (Blue) is the host, seat 1 (Red) the guest. peerIn: the friend is in the room
    (host: they said hello with the same version; guest: the host let us in). names come from the host. */
-let peerIn = false, names = ['', ''], lobbyMap = 'random', wantRematch = [false, false], lanUrl = '';
+let peerIn = false, names = ['', ''], lobbyMap = 'random', lobbySeed = null, wantRematch = [false, false], lanUrl = '';
 let mapPings = [], pingAt = 0, chatLines = [], sideSig = '', sideT = 0;
 const cleanName = s => String(s == null ? '' : s).replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, 16);
 let myName = ''; try { myName = cleanName(localStorage.getItem('emberhold.name')); } catch (e) { }
@@ -141,7 +141,12 @@ function newGame(o) {
   if (!demo) setTimeout(() => { if (W && !demo) showMsg('Map: ' + Sim.MAPN[W.map], ''); }, 400);
   if (mode === 'host' || mode === 'guest') setTimeout(() => { if (W && !demo && !over && inRoom()) showMsg('Press Enter to chat. Option-click the map to ping a spot for your friend.', ''); }, 2600);
 }
-function startDemo() { newGame({ mode: 'demo', seed: (Math.random() * 1e9) | 0, map: 'grass' }); }   // a light backdrop for the menu
+/* The menu's backdrop is a demo game on the layout in the map picture: the room's layout for a guest, otherwise the player's own pick.
+   Random keeps Grassland behind it. */
+let demoSig = '';
+function backdrop() { return role === 'guest' && inRoom() && lobbySeed != null ? { map: lobbyMap, seed: lobbySeed } : { map: mapPick, seed: seeds[mapPick] }; }
+function startDemo() { const b = backdrop(), map = b.map === 'random' ? 'grass' : b.map; demoSig = map + ':' + b.seed; newGame({ mode: 'demo', seed: b.seed, map }); }
+function syncBackdrop() { if (!demo) return; const b = backdrop(); if ((b.map === 'random' ? 'grass' : b.map) + ':' + b.seed !== demoSig) startDemo(); }
 /* "You are Red · Direct connection · 42 ms": the round trip is measured by the heartbeats and refreshed every second. */
 function sideLabel() {
   let h = '';
@@ -156,9 +161,9 @@ function closeNet() { if (net) { const n = net; net = null; try { n.close(); } c
 /* Leaving tells the friend at once (bye) instead of letting them wait for the link to time out. */
 function toMenu(panel) {
   if (net) { try { net.send({ t: 'bye' }); } catch (e) { } const n = net; net = null; setTimeout(() => { try { n.close(); } catch (e) { } }, 300); }
-  closeNet(); clearChat(); netWait(''); showMenu(panel || 'mMain'); startDemo();
+  closeNet(); clearChat(); netWait(''); startDemo(); showMenu(panel || 'mMain');
 }
-function showMenu(id) { for (const k of ['mMain', 'mLan', 'mOnline', 'mLobby', 'mHow']) $(k).hidden = k !== id; }
+function showMenu(id) { for (const k of ['mMain', 'mLan', 'mOnline', 'mLobby', 'mHow']) $(k).hidden = k !== id; syncBackdrop(); }
 function netWait(text, canEnd) { $('netWait').hidden = !text; if ($('netWaitT').textContent !== (text || '')) $('netWaitT').textContent = text || ''; $('bNetEnd').hidden = !canEnd; }
 function endGame(winner, title, sub) {
   if (over) return; over = true; lost = null; netWait('');
@@ -637,8 +642,42 @@ $('bAgain').addEventListener('click', () => toMenu());
 $('bView').addEventListener('click', () => { $('end').hidden = true; $('bQuit').textContent = 'Results'; quitArmed = 0; });
 document.querySelectorAll('[data-diff]').forEach(b => b.addEventListener('click', () => { initAudio(); newGame({ mode: 'sp', seed: (Math.random() * 1e9) | 0, diff: b.dataset.diff, map: mapPick }); sfx('done'); }));
 function showMaps() { document.querySelectorAll('[data-map]').forEach(b => { b.classList.toggle('on', b.dataset.map === mapPick); b.setAttribute('aria-pressed', b.dataset.map === mapPick); }); }
+
+/* ---------- map previews ---------- */
+/* Each map has one layout seed for this visit. Its picture, the menu backdrop and a room's match all use it, so what you see is what you
+   play in a room. The host rolls a new one for a map once a match on it starts, so a rematch gets fresh land. */
+const newSeed = () => (Math.random() * 1e9) | 0;
+const seeds = { random: newSeed() }; for (const m of Sim.MAPS) seeds[m] = newSeed();
+const layouts = new Map();
+function layout(seed, map) {
+  const k = map + ':' + seed; let g = layouts.get(k);
+  if (!g) { g = Sim.genMap(seed, map); layouts.set(k, g); if (layouts.size > 16) layouts.delete(layouts.keys().next().value); }
+  return g;
+}
+const pvSmall = document.createElement('canvas'); pvSmall.width = MW; pvSmall.height = MH;
+const pvSCtx = pvSmall.getContext('2d'), pvImg = pvSCtx.createImageData(MW, MH);
+/* The picture is the minimap's diamond, from the generated tiles and the minimap's colours, with each town marked in its colour.
+   Random has its own picture: a quarter of each map and a question mark, since its land is a surprise. */
+function drawPreview(cv, map, seed) {
+  let tiles, bases = null;
+  if (map === 'random') {
+    const q = Sim.MAPS.map((m, i) => layout(1000 + i * 77, m).tiles); tiles = new Uint8Array(N);
+    for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) tiles[y * MW + x] = q[(x >= MW / 2 ? 1 : 0) + (y >= MH / 2 ? 2 : 0)][y * MW + x];
+  } else { const g = layout(seed, map); tiles = g.tiles; bases = g.bases; }
+  const d = pvImg.data;
+  for (let i = 0; i < N; i++) { const cl = MMC[tiles[i]], f = map === 'random' ? .6 : 1, j = i * 4; d[j] = cl[0] * f; d[j + 1] = cl[1] * f; d[j + 2] = cl[2] * f; d[j + 3] = 255; }
+  pvSCtx.putImageData(pvImg, 0, 0);
+  const c = cv.getContext('2d'), w = cv.width, h = cv.height, k = w / (2 * MW);
+  c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, w, h);
+  c.setTransform(k, k / 2, -k, k / 2, w / 2, 0); c.imageSmoothingEnabled = false; c.drawImage(pvSmall, 0, 0);
+  if (bases) bases.forEach(([tx, ty], o) => { c.fillStyle = COL[o].m; c.strokeStyle = '#fff3c8'; c.lineWidth = .8; c.fillRect(tx - 1, ty - 1, 5, 5); c.strokeRect(tx - 1, ty - 1, 5, 5); });
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  if (map === 'random') { c.font = '700 ' + Math.round(h * .62) + 'px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineWidth = h * .06; c.strokeStyle = '#0b0a08'; c.fillStyle = '#f3e3b5'; c.strokeText('?', w / 2, h * .54); c.fillText('?', w / 2, h * .54); }
+}
+function drawPreviews() { document.querySelectorAll('[data-map]').forEach(b => drawPreview(b.querySelector('canvas'), b.dataset.map, seeds[b.dataset.map])); }
+drawPreviews();
 document.querySelectorAll('[data-map]').forEach(b => b.addEventListener('click', () => {
-  mapPick = b.dataset.map; try { localStorage.setItem('emberhold.map', mapPick); } catch (e) { } showMaps(); sfx('sel');
+  mapPick = b.dataset.map; try { localStorage.setItem('emberhold.map', mapPick); } catch (e) { } showMaps(); sfx('sel'); syncBackdrop();
   if (role === 'host' && net && peerIn && inLobby()) net.send(lobbyMsg());   // the friend's lobby shows the new map
 }));
 showMaps();
@@ -671,7 +710,7 @@ $('myName').value = myName;
 $('myName').addEventListener('input', e => { myName = cleanName(e.target.value); try { localStorage.setItem('emberhold.name', myName); } catch (err) { } });
 
 /* ---- the lobby: who is in the room, the map, and Start for the host ---- */
-let seatsSig = '';
+let seatsSig = '', pvGSig = '';
 function renderLobby() {
   if (!inRoom()) return;
   const host = role === 'host', lan = net.kind === 'lan', mine = mySeat(), sw = o => '<i style="background:' + COL[o].m + '"></i>';
@@ -686,17 +725,21 @@ function renderLobby() {
   }
   if (h !== seatsSig) { seatsSig = h; $('seats').innerHTML = h; }
   $('lobMaps').hidden = !host; $('lobMapG').hidden = host;
-  if (!host) $('lobMapG').textContent = (lobbyMap === 'random' ? 'Random' : Sim.MAPN[lobbyMap] || 'Random') + ', picked by the host';
+  if (!host) {
+    $('lobMapGT').textContent = (lobbyMap === 'random' ? 'Random' : Sim.MAPN[lobbyMap] || 'Random') + ', picked by the host';
+    const sig = lobbyMap + ':' + lobbySeed; if (sig !== pvGSig) { pvGSig = sig; drawPreview($('lobMapG').querySelector('canvas'), lobbyMap, lobbySeed != null ? lobbySeed : 0); }
+  }
   $('bStart').parentElement.hidden = !host; $('bStart').disabled = !peerIn;
   $('bStartS').textContent = peerIn ? 'Everyone is here' : lan ? 'Waiting for the second player' : 'Waiting for your friend to join';
 }
 /* Into the room's lobby, from the menu or from the end of a game; the menu's backdrop comes back. */
 function toLobby(note) { if (!demo) startDemo(); wantRematch = [false, false]; lobText(note || ''); showMenu('mLobby'); seatsSig = ''; renderLobby(); chatShow(); }
-const lobbyMsg = () => ({ t: 'lobby', v: VER, map: mapPick, names });
+const lobbyMsg = () => ({ t: 'lobby', v: VER, map: mapPick, seed: seeds[mapPick], names });
 function startMatch() {
   if (role !== 'host' || !net || !peerIn || !net.ready()) return;
-  const seed = (Math.random() * 1e9) | 0;
+  const seed = seeds[mapPick];   // the layout the room has been looking at
   net.send({ t: 'start', v: VER, seed, map: mapPick, names }); newGame({ mode: 'host', seed, map: mapPick }); setLink();
+  seeds[mapPick] = newSeed(); drawPreviews();   // fresh land for a rematch on the same map
 }
 
 /* ---- versions ---- */
@@ -791,9 +834,9 @@ function guestMsg(d) {
   }
 }
 function guestLobby(d) {
-  const first = !peerIn; peerIn = true; lobbyMap = d.map || 'random'; if (Array.isArray(d.names)) names = d.names.map(cleanName);
+  const first = !peerIn; peerIn = true; lobbyMap = d.map || 'random'; lobbySeed = Number.isInteger(d.seed) ? d.seed : null; if (Array.isArray(d.names)) names = d.names.map(cleanName);
   if (running && !demo && !over) { toLobby('The host ended the last game while you were away.'); return; }
-  if (inLobby()) { renderLobby(); return; }   // the host picked another map
+  if (inLobby()) { renderLobby(); syncBackdrop(); return; }   // the host picked another map
   toLobby(running && !demo && over ? 'The host started a rematch. Waiting for them to press Start.' : 'You joined the room. Waiting for the host to start the match.');
   if (first || over) sfx('join');
 }
@@ -1032,6 +1075,6 @@ function boot() {
   requestAnimationFrame(frame);
 }
 window.__game = { get W() { return W; }, get R() { return R; }, get net() { return net; }, get mode() { return mode; }, newGame, issue, centerOn, hold: v => { simHold = !!v; }, reveal: v => { reveal = !!v; updateFog(); }, advance: n => { for (let i = 0; i < n && !over; i++) stepSim(); }, state: () => ({ mode, me, over, sel, zoom: R.view.zoom, view: { x: R.view.x, z: R.view.z }, placing, paused }),
-  room: () => ({ role, peerIn, names: names.slice(), lobbyMap, wantRematch: wantRematch.slice(), version: VER, rtt: net && net.rtt ? net.rtt() : null, snapEvery, snaps: snapN, playDelay: Math.round(play.delay), chat: chatLines.map(l => l.el.textContent), pings: mapPings.map(p => ({ o: p.o, x: p.x, y: p.y })) }) };
+  room: () => ({ role, peerIn, names: names.slice(), lobbyMap, lobbySeed, seeds: Object.assign({}, seeds), demoSig, wantRematch: wantRematch.slice(), version: VER, rtt: net && net.rtt ? net.rtt() : null, snapEvery, snaps: snapN, playDelay: Math.round(play.delay), chat: chatLines.map(l => l.el.textContent), pings: mapPings.map(p => ({ o: p.o, x: p.x, y: p.y })) }) };
 setTimeout(boot, 30);
 })();

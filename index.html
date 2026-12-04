@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="emberhold-version" content="83dcda4b">
+<meta name="emberhold-version" content="61422f25">
 <title>Emberhold Skirmish</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700;800&family=IM+Fell+English+SC&display=swap" rel="stylesheet">
@@ -91,7 +91,7 @@ body.demo .hud,body.demo #msgs{display:none !important}
 
 .overlay{position:absolute;inset:0;z-index:20;display:flex;align-items:center;background:linear-gradient(90deg,rgba(11,10,8,.94) 0,rgba(11,10,8,.82) 34%,rgba(11,10,8,.15) 70%,rgba(11,10,8,0) 100%);overflow:auto}
 .overlay[hidden]{display:none}
-.mpanel{width:min(470px,100%);margin-left:clamp(16px,7vw,110px);padding:24px 16px}
+.mpanel{width:min(530px,100%);margin-left:clamp(16px,7vw,110px);padding:24px 16px}
 .kicker{margin:0;color:var(--gold);font-weight:700;letter-spacing:.16em;text-transform:uppercase;font-size:12px}
 .mpanel h1{margin:2px 0 6px;font-family:var(--display);font-weight:400;font-size:clamp(50px,7.5vw,84px);line-height:.95;letter-spacing:.02em;color:var(--vellum);text-shadow:0 3px 0 #000,0 0 30px rgba(214,171,79,.25);text-wrap:balance}
 .lede{margin:0 0 22px;font-size:18px;line-height:1.4;color:#d8cdb2;max-width:40ch}
@@ -100,8 +100,10 @@ body.demo .hud,body.demo #msgs{display:none !important}
 .big{flex:1 1 130px;text-align:left;background:rgba(26,20,14,.92);border:1px solid #5c4a2e;border-left:3px solid var(--gold);border-radius:3px;padding:10px 12px;font-weight:800;font-size:17px}
 .big small{display:block;font-weight:400;font-size:13.5px;color:var(--muted);margin-top:2px;line-height:1.3}
 .big:hover{background:rgba(44,34,22,.95);border-color:var(--gold)}
-.maps{display:flex;gap:6px;flex-wrap:wrap}
-.mapb{background:rgba(26,20,14,.92);border:1px solid #5c4a2e;border-radius:3px;padding:6px 11px;font-weight:700;font-size:14.5px;color:#d8cdb2}
+.maps{display:flex;gap:6px}
+.mapb{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;gap:4px;background:rgba(26,20,14,.92);border:1px solid #5c4a2e;border-radius:3px;padding:5px 3px 5px;font-weight:700;font-size:13.5px;line-height:1.15;color:#d8cdb2;text-align:center}
+.mapb span{white-space:nowrap}
+.pv{display:block;width:100%;max-width:120px;height:auto;aspect-ratio:2/1}
 .mapb:hover{border-color:var(--gold)}
 .mapb.on{border-color:var(--gold);background:rgba(70,54,30,.95);color:var(--vellum);box-shadow:inset 0 -2px 0 var(--gold)}
 #age{color:var(--gold);font-weight:700;letter-spacing:.02em}
@@ -148,7 +150,8 @@ table.stats th{color:var(--muted);font-weight:500;font-size:13px}
 .seat small{font-weight:400;color:var(--muted);font-size:13.5px}
 .seat.wait{color:var(--muted);font-weight:500;border-style:dashed}
 .seat .ms{margin-left:auto;font-weight:500;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
-#lobMapG{margin:0;font-weight:700;color:var(--vellum)}
+#lobMapG{margin:0;display:flex;align-items:center;gap:14px;font-weight:700;color:var(--vellum)}
+#lobMapG .pv{width:168px;flex:none;background:rgba(26,20,14,.92);border:1px solid #5c4a2e;border-radius:3px;padding:6px}
 #lobMapG[hidden],#lobMaps[hidden],.choices[hidden]{display:none}
 #lobText{margin-top:12px}
 .big.go{border-left-color:var(--ok);margin-top:4px}
@@ -216,7 +219,7 @@ body.demo #chat{bottom:20px}
     <div id="mMain">
       <p class="lede">Gather, build, raise an army, and burn the enemy Town Center before they burn yours.</p>
       <h2>Map</h2>
-      <div class="maps" id="maps"><button class="mapb" data-map="random">Random</button><button class="mapb" data-map="grass">Grassland</button><button class="mapb" data-map="forest">Black Forest</button><button class="mapb" data-map="lakes">Lakes</button><button class="mapb" data-map="river">River</button></div>
+      <div class="maps" id="maps"><button class="mapb" data-map="random"><canvas class="pv" width="200" height="100" aria-hidden="true"></canvas><span>Random</span></button><button class="mapb" data-map="grass"><canvas class="pv" width="200" height="100" aria-hidden="true"></canvas><span>Grassland</span></button><button class="mapb" data-map="forest"><canvas class="pv" width="200" height="100" aria-hidden="true"></canvas><span>Black Forest</span></button><button class="mapb" data-map="lakes"><canvas class="pv" width="200" height="100" aria-hidden="true"></canvas><span>Lakes</span></button><button class="mapb" data-map="river"><canvas class="pv" width="200" height="100" aria-hidden="true"></canvas><span>River</span></button></div>
       <h2>Play against the computer</h2>
       <div class="choices">
         <button class="big" data-diff="easy">Easy<small>Leaves you alone for about 13 minutes, then light raids</small></button>
@@ -245,8 +248,8 @@ body.demo #chat{bottom:20px}
       <div id="codeBox" hidden><span>Room code</span><b id="codeV"></b></div>
       <ul class="seats" id="seats"></ul>
       <h2>Map</h2>
-      <div class="maps" id="lobMaps"><button class="mapb" data-map="random">Random</button><button class="mapb" data-map="grass">Grassland</button><button class="mapb" data-map="forest">Black Forest</button><button class="mapb" data-map="lakes">Lakes</button><button class="mapb" data-map="river">River</button></div>
-      <p id="lobMapG" hidden></p>
+      <div class="maps" id="lobMaps"><button class="mapb" data-map="random"><canvas class="pv" width="200" height="100" aria-hidden="true"></canvas><span>Random</span></button><button class="mapb" data-map="grass"><canvas class="pv" width="200" height="100" aria-hidden="true"></canvas><span>Grassland</span></button><button class="mapb" data-map="forest"><canvas class="pv" width="200" height="100" aria-hidden="true"></canvas><span>Black Forest</span></button><button class="mapb" data-map="lakes"><canvas class="pv" width="200" height="100" aria-hidden="true"></canvas><span>Lakes</span></button><button class="mapb" data-map="river"><canvas class="pv" width="200" height="100" aria-hidden="true"></canvas><span>River</span></button></div>
+      <div id="lobMapG" hidden><canvas class="pv" width="336" height="168" aria-hidden="true"></canvas><span id="lobMapGT"></span></div>
       <p class="note" id="lobText"></p>
       <div class="choices"><button class="big go" id="bStart" disabled>Start the match<small id="bStartS">Waiting for your friend to join</small></button></div>
       <button class="plain" id="bLobBack">Leave the room</button>
@@ -3411,7 +3414,7 @@ let snapEvery = 2, snapGap = 100, lastK = -1, snapN = 0; const play = NET.playba
 let ghosts = new Map(), pings = [], lastAlert = null, role = null, netEv = [], netTc = [], idleIdx = 0, soundOn = true, rallyNow = [];
 /* A room with a friend: role is 'host' or 'guest' while in one. Seat 0 (Blue) is the host, seat 1 (Red) the guest. peerIn: the friend is in the room
    (host: they said hello with the same version; guest: the host let us in). names come from the host. */
-let peerIn = false, names = ['', ''], lobbyMap = 'random', wantRematch = [false, false], lanUrl = '';
+let peerIn = false, names = ['', ''], lobbyMap = 'random', lobbySeed = null, wantRematch = [false, false], lanUrl = '';
 let mapPings = [], pingAt = 0, chatLines = [], sideSig = '', sideT = 0;
 const cleanName = s => String(s == null ? '' : s).replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, 16);
 let myName = ''; try { myName = cleanName(localStorage.getItem('emberhold.name')); } catch (e) { }
@@ -3522,7 +3525,12 @@ function newGame(o) {
   if (!demo) setTimeout(() => { if (W && !demo) showMsg('Map: ' + Sim.MAPN[W.map], ''); }, 400);
   if (mode === 'host' || mode === 'guest') setTimeout(() => { if (W && !demo && !over && inRoom()) showMsg('Press Enter to chat. Option-click the map to ping a spot for your friend.', ''); }, 2600);
 }
-function startDemo() { newGame({ mode: 'demo', seed: (Math.random() * 1e9) | 0, map: 'grass' }); }   // a light backdrop for the menu
+/* The menu's backdrop is a demo game on the layout in the map picture: the room's layout for a guest, otherwise the player's own pick.
+   Random keeps Grassland behind it. */
+let demoSig = '';
+function backdrop() { return role === 'guest' && inRoom() && lobbySeed != null ? { map: lobbyMap, seed: lobbySeed } : { map: mapPick, seed: seeds[mapPick] }; }
+function startDemo() { const b = backdrop(), map = b.map === 'random' ? 'grass' : b.map; demoSig = map + ':' + b.seed; newGame({ mode: 'demo', seed: b.seed, map }); }
+function syncBackdrop() { if (!demo) return; const b = backdrop(); if ((b.map === 'random' ? 'grass' : b.map) + ':' + b.seed !== demoSig) startDemo(); }
 /* "You are Red · Direct connection · 42 ms": the round trip is measured by the heartbeats and refreshed every second. */
 function sideLabel() {
   let h = '';
@@ -3537,9 +3545,9 @@ function closeNet() { if (net) { const n = net; net = null; try { n.close(); } c
 /* Leaving tells the friend at once (bye) instead of letting them wait for the link to time out. */
 function toMenu(panel) {
   if (net) { try { net.send({ t: 'bye' }); } catch (e) { } const n = net; net = null; setTimeout(() => { try { n.close(); } catch (e) { } }, 300); }
-  closeNet(); clearChat(); netWait(''); showMenu(panel || 'mMain'); startDemo();
+  closeNet(); clearChat(); netWait(''); startDemo(); showMenu(panel || 'mMain');
 }
-function showMenu(id) { for (const k of ['mMain', 'mLan', 'mOnline', 'mLobby', 'mHow']) $(k).hidden = k !== id; }
+function showMenu(id) { for (const k of ['mMain', 'mLan', 'mOnline', 'mLobby', 'mHow']) $(k).hidden = k !== id; syncBackdrop(); }
 function netWait(text, canEnd) { $('netWait').hidden = !text; if ($('netWaitT').textContent !== (text || '')) $('netWaitT').textContent = text || ''; $('bNetEnd').hidden = !canEnd; }
 function endGame(winner, title, sub) {
   if (over) return; over = true; lost = null; netWait('');
@@ -4018,8 +4026,42 @@ $('bAgain').addEventListener('click', () => toMenu());
 $('bView').addEventListener('click', () => { $('end').hidden = true; $('bQuit').textContent = 'Results'; quitArmed = 0; });
 document.querySelectorAll('[data-diff]').forEach(b => b.addEventListener('click', () => { initAudio(); newGame({ mode: 'sp', seed: (Math.random() * 1e9) | 0, diff: b.dataset.diff, map: mapPick }); sfx('done'); }));
 function showMaps() { document.querySelectorAll('[data-map]').forEach(b => { b.classList.toggle('on', b.dataset.map === mapPick); b.setAttribute('aria-pressed', b.dataset.map === mapPick); }); }
+
+/* ---------- map previews ---------- */
+/* Each map has one layout seed for this visit. Its picture, the menu backdrop and a room's match all use it, so what you see is what you
+   play in a room. The host rolls a new one for a map once a match on it starts, so a rematch gets fresh land. */
+const newSeed = () => (Math.random() * 1e9) | 0;
+const seeds = { random: newSeed() }; for (const m of Sim.MAPS) seeds[m] = newSeed();
+const layouts = new Map();
+function layout(seed, map) {
+  const k = map + ':' + seed; let g = layouts.get(k);
+  if (!g) { g = Sim.genMap(seed, map); layouts.set(k, g); if (layouts.size > 16) layouts.delete(layouts.keys().next().value); }
+  return g;
+}
+const pvSmall = document.createElement('canvas'); pvSmall.width = MW; pvSmall.height = MH;
+const pvSCtx = pvSmall.getContext('2d'), pvImg = pvSCtx.createImageData(MW, MH);
+/* The picture is the minimap's diamond, from the generated tiles and the minimap's colours, with each town marked in its colour.
+   Random has its own picture: a quarter of each map and a question mark, since its land is a surprise. */
+function drawPreview(cv, map, seed) {
+  let tiles, bases = null;
+  if (map === 'random') {
+    const q = Sim.MAPS.map((m, i) => layout(1000 + i * 77, m).tiles); tiles = new Uint8Array(N);
+    for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) tiles[y * MW + x] = q[(x >= MW / 2 ? 1 : 0) + (y >= MH / 2 ? 2 : 0)][y * MW + x];
+  } else { const g = layout(seed, map); tiles = g.tiles; bases = g.bases; }
+  const d = pvImg.data;
+  for (let i = 0; i < N; i++) { const cl = MMC[tiles[i]], f = map === 'random' ? .6 : 1, j = i * 4; d[j] = cl[0] * f; d[j + 1] = cl[1] * f; d[j + 2] = cl[2] * f; d[j + 3] = 255; }
+  pvSCtx.putImageData(pvImg, 0, 0);
+  const c = cv.getContext('2d'), w = cv.width, h = cv.height, k = w / (2 * MW);
+  c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, w, h);
+  c.setTransform(k, k / 2, -k, k / 2, w / 2, 0); c.imageSmoothingEnabled = false; c.drawImage(pvSmall, 0, 0);
+  if (bases) bases.forEach(([tx, ty], o) => { c.fillStyle = COL[o].m; c.strokeStyle = '#fff3c8'; c.lineWidth = .8; c.fillRect(tx - 1, ty - 1, 5, 5); c.strokeRect(tx - 1, ty - 1, 5, 5); });
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  if (map === 'random') { c.font = '700 ' + Math.round(h * .62) + 'px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineWidth = h * .06; c.strokeStyle = '#0b0a08'; c.fillStyle = '#f3e3b5'; c.strokeText('?', w / 2, h * .54); c.fillText('?', w / 2, h * .54); }
+}
+function drawPreviews() { document.querySelectorAll('[data-map]').forEach(b => drawPreview(b.querySelector('canvas'), b.dataset.map, seeds[b.dataset.map])); }
+drawPreviews();
 document.querySelectorAll('[data-map]').forEach(b => b.addEventListener('click', () => {
-  mapPick = b.dataset.map; try { localStorage.setItem('emberhold.map', mapPick); } catch (e) { } showMaps(); sfx('sel');
+  mapPick = b.dataset.map; try { localStorage.setItem('emberhold.map', mapPick); } catch (e) { } showMaps(); sfx('sel'); syncBackdrop();
   if (role === 'host' && net && peerIn && inLobby()) net.send(lobbyMsg());   // the friend's lobby shows the new map
 }));
 showMaps();
@@ -4052,7 +4094,7 @@ $('myName').value = myName;
 $('myName').addEventListener('input', e => { myName = cleanName(e.target.value); try { localStorage.setItem('emberhold.name', myName); } catch (err) { } });
 
 /* ---- the lobby: who is in the room, the map, and Start for the host ---- */
-let seatsSig = '';
+let seatsSig = '', pvGSig = '';
 function renderLobby() {
   if (!inRoom()) return;
   const host = role === 'host', lan = net.kind === 'lan', mine = mySeat(), sw = o => '<i style="background:' + COL[o].m + '"></i>';
@@ -4067,17 +4109,21 @@ function renderLobby() {
   }
   if (h !== seatsSig) { seatsSig = h; $('seats').innerHTML = h; }
   $('lobMaps').hidden = !host; $('lobMapG').hidden = host;
-  if (!host) $('lobMapG').textContent = (lobbyMap === 'random' ? 'Random' : Sim.MAPN[lobbyMap] || 'Random') + ', picked by the host';
+  if (!host) {
+    $('lobMapGT').textContent = (lobbyMap === 'random' ? 'Random' : Sim.MAPN[lobbyMap] || 'Random') + ', picked by the host';
+    const sig = lobbyMap + ':' + lobbySeed; if (sig !== pvGSig) { pvGSig = sig; drawPreview($('lobMapG').querySelector('canvas'), lobbyMap, lobbySeed != null ? lobbySeed : 0); }
+  }
   $('bStart').parentElement.hidden = !host; $('bStart').disabled = !peerIn;
   $('bStartS').textContent = peerIn ? 'Everyone is here' : lan ? 'Waiting for the second player' : 'Waiting for your friend to join';
 }
 /* Into the room's lobby, from the menu or from the end of a game; the menu's backdrop comes back. */
 function toLobby(note) { if (!demo) startDemo(); wantRematch = [false, false]; lobText(note || ''); showMenu('mLobby'); seatsSig = ''; renderLobby(); chatShow(); }
-const lobbyMsg = () => ({ t: 'lobby', v: VER, map: mapPick, names });
+const lobbyMsg = () => ({ t: 'lobby', v: VER, map: mapPick, seed: seeds[mapPick], names });
 function startMatch() {
   if (role !== 'host' || !net || !peerIn || !net.ready()) return;
-  const seed = (Math.random() * 1e9) | 0;
+  const seed = seeds[mapPick];   // the layout the room has been looking at
   net.send({ t: 'start', v: VER, seed, map: mapPick, names }); newGame({ mode: 'host', seed, map: mapPick }); setLink();
+  seeds[mapPick] = newSeed(); drawPreviews();   // fresh land for a rematch on the same map
 }
 
 /* ---- versions ---- */
@@ -4172,9 +4218,9 @@ function guestMsg(d) {
   }
 }
 function guestLobby(d) {
-  const first = !peerIn; peerIn = true; lobbyMap = d.map || 'random'; if (Array.isArray(d.names)) names = d.names.map(cleanName);
+  const first = !peerIn; peerIn = true; lobbyMap = d.map || 'random'; lobbySeed = Number.isInteger(d.seed) ? d.seed : null; if (Array.isArray(d.names)) names = d.names.map(cleanName);
   if (running && !demo && !over) { toLobby('The host ended the last game while you were away.'); return; }
-  if (inLobby()) { renderLobby(); return; }   // the host picked another map
+  if (inLobby()) { renderLobby(); syncBackdrop(); return; }   // the host picked another map
   toLobby(running && !demo && over ? 'The host started a rematch. Waiting for them to press Start.' : 'You joined the room. Waiting for the host to start the match.');
   if (first || over) sfx('join');
 }
@@ -4413,7 +4459,7 @@ function boot() {
   requestAnimationFrame(frame);
 }
 window.__game = { get W() { return W; }, get R() { return R; }, get net() { return net; }, get mode() { return mode; }, newGame, issue, centerOn, hold: v => { simHold = !!v; }, reveal: v => { reveal = !!v; updateFog(); }, advance: n => { for (let i = 0; i < n && !over; i++) stepSim(); }, state: () => ({ mode, me, over, sel, zoom: R.view.zoom, view: { x: R.view.x, z: R.view.z }, placing, paused }),
-  room: () => ({ role, peerIn, names: names.slice(), lobbyMap, wantRematch: wantRematch.slice(), version: VER, rtt: net && net.rtt ? net.rtt() : null, snapEvery, snaps: snapN, playDelay: Math.round(play.delay), chat: chatLines.map(l => l.el.textContent), pings: mapPings.map(p => ({ o: p.o, x: p.x, y: p.y })) }) };
+  room: () => ({ role, peerIn, names: names.slice(), lobbyMap, lobbySeed, seeds: Object.assign({}, seeds), demoSig, wantRematch: wantRematch.slice(), version: VER, rtt: net && net.rtt ? net.rtt() : null, snapEvery, snaps: snapN, playDelay: Math.round(play.delay), chat: chatLines.map(l => l.el.textContent), pings: mapPings.map(p => ({ o: p.o, x: p.x, y: p.y })) }) };
 setTimeout(boot, 30);
 })();
 </script>
