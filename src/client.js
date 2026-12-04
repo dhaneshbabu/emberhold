@@ -4,7 +4,7 @@
 const { TS, MW, MH, UD, BD, UK, BK } = Sim, N = MW * MH, WPX = MW * TS, COS30 = Math.cos(Math.PI / 6);
 const $ = id => document.getElementById(id);
 const cv = $('c'), ctx = cv.getContext('2d');
-const COL = [{ m: '#3f82e0', d: '#234f96', l: '#9cc3f7', n: 'Blue' }, { m: '#dc4c3e', d: '#8f271f', l: '#f6a79e', n: 'Red' }];
+const COL = [{ m: '#3f82e0', d: '#234f96', l: '#9cc3f7', n: 'Blue' }, { m: '#dc4c3e', d: '#8f271f', l: '#f6a79e', n: 'Red' }, { m: '#3fae54', d: '#1f6b2e', l: '#a5e0ae', n: 'Green' }, { m: '#e2bd2c', d: '#94770f', l: '#f6e39a', n: 'Yellow' }];
 const HUD_TOP = 38, HUD_BOT = 190, PING_LIFE = 6;
 const BARH = { tc: 98, tower: 106, house: 50, barracks: 64, range: 46, stable: 54, store: 36, farm: 10, smith: 60, monastery: 84 };
 const BUILDS = ['house', 'farm', 'store', 'barracks', 'range', 'stable', 'tower', 'smith', 'monastery'], HOT = 'QWERASDFZXCV';
@@ -23,7 +23,7 @@ const mouse = { x: 0, y: 0, wx: 0, wy: 0, in: false, down: false, sx: 0, sy: 0, 
 const keys = {};
 const vis = new Uint8Array(N), expl = new Uint8Array(N);
 const PAGES_URL = 'https://dhaneshbabu.github.io/emberhold/';
-let net = null, lost = null, retryT = 0, snapQ = [], lastPlay = 0, linkText = '', leaving = false;
+let net = null, lost = null, teamN = 2, teamDiff = 'normal', lobbyN = 2, lobbyDiff = 'normal', retryT = 0, snapQ = [], lastPlay = 0, linkText = '', leaving = false;
 /* Snapshot timing: the host sends one every snapEvery ticks (1 on a local link, 2 over the internet); the guest plays them through an
    adaptive delay (NET.playback) and moves units between two snapshots over snapGap ms, the host time between them. */
 let snapEvery = 2, snapGap = 100, lastK = -1, snapN = 0; const play = NET.playback();
@@ -96,6 +96,12 @@ function refreshMouse() { const g = R.toGround(mouse.x, mouse.y); mouse.wx = g.x
 function setMouse(ev) { mouse.x = ev.clientX; mouse.y = ev.clientY; mouse.in = true; refreshMouse(); }
 function resize() { dpr = Math.min(window.devicePixelRatio || 1, 2); cv.width = Math.round(innerWidth * dpr); cv.height = Math.round(innerHeight * dpr); R.resize(innerWidth, innerHeight, dpr); clampCam(); }
 function myTC() { for (const e of W.ents.values()) if (!e.u && e.o === me && e.k === 'tc') return e; return null; }
+/* Teams: in 1v1 everyone else is an enemy; in a team game your ally shares your vision but takes no orders from you. */
+const myTeam = () => W && W.team ? W.team[me] : me;
+const friend = o => o === me || (!!W && !!W.team && W.team[o] === W.team[me]);
+const foe = o => !friend(o);
+const teamGame = () => !!W && W.n > 2;
+const allyOf = o => { if (!W || !W.team) return -1; for (let q = 0; q < W.n; q++) if (q !== o && W.team[q] === W.team[o]) return q; return -1; };
 /* Stats and names follow each player's research (a Spearman becomes a Pikeman). */
 const maxHp = e => e.u ? Sim.ust(W, e).hp : BD[e.k].hp, nameOf = e => e.u ? Sim.ust(W, e).n : BD[e.k].n;
 const upK = (k, o) => UPG[k] && W && Sim.has(W.players[o].tech, UPG[k]) ? k + 'U' : k;
@@ -104,18 +110,18 @@ const ix = e => e.px + (e.x - e.px) * alpha, iz = e => e.py + (e.y - e.py) * alp
 function onScreen(x, y) { const p = R.toScreen(x, y, 0); return p.x > -40 && p.y > -60 && p.x < innerWidth + 40 && p.y < innerHeight + 40; }
 
 /* ---------- fog of war ---------- */
-function uVis(e) { if (e.u && e.gar) return false; return reveal || e.o === me || vis[Math.floor(e.y / TS) * MW + Math.floor(e.x / TS)] === 1; }
-function bVis(e) { if (reveal || e.o === me) return true; const d = BD[e.k]; for (let y = e.ty; y < e.ty + d.h; y++) for (let x = e.tx; x < e.tx + d.w; x++) if (vis[y * MW + x]) return true; return false; }
+function uVis(e) { if (e.u && e.gar) return false; return reveal || friend(e.o) || vis[Math.floor(e.y / TS) * MW + Math.floor(e.x / TS)] === 1; }
+function bVis(e) { if (reveal || friend(e.o)) return true; const d = BD[e.k]; for (let y = e.ty; y < e.ty + d.h; y++) for (let x = e.tx; x < e.tx + d.w; x++) if (vis[y * MW + x]) return true; return false; }
 function seen(x, y) { const tx = Math.floor(x / TS), ty = Math.floor(y / TS); return reveal || (tx >= 0 && ty >= 0 && tx < MW && ty < MH && vis[ty * MW + tx] === 1); }
 function updateFog() {
   if (reveal) { vis.fill(1); expl.fill(1); return; }
   vis.fill(0);
   for (const e of W.ents.values()) {
-    if (e.o !== me || (e.u && e.gar)) continue;
+    if (!friend(e.o) || (e.u && e.gar)) continue;
     const r = e.u ? Sim.ust(W, e).los : (e.done ? Sim.bst(W, e).los : 2), cx = Math.floor(e.x / TS), cy = Math.floor(e.y / TS), r2 = (r + .5) * (r + .5);
     for (let y = Math.max(0, cy - r); y <= Math.min(MH - 1, cy + r); y++) for (let x = Math.max(0, cx - r); x <= Math.min(MW - 1, cx + r); x++) if ((x - cx) * (x - cx) + (y - cy) * (y - cy) <= r2) { vis[y * MW + x] = 1; expl[y * MW + x] = 1; }
   }
-  for (const e of W.ents.values()) if (!e.u && e.o !== me && bVis(e)) ghosts.set(e.id, { id: e.id, k: e.k, o: e.o, tx: e.tx, ty: e.ty, x: e.x, y: e.y, done: e.done, u: 0 });
+  for (const e of W.ents.values()) if (!e.u && foe(e.o) && bVis(e)) ghosts.set(e.id, { id: e.id, k: e.k, o: e.o, tx: e.tx, ty: e.ty, x: e.x, y: e.y, done: e.done, u: 0 });
   for (const g of ghosts.values()) if (!W.ents.has(g.id) && bVis(g)) ghosts.delete(g.id);
 }
 
@@ -125,9 +131,12 @@ function newGame(o) {
   sel = []; selSet = new Set(); groups = {}; placing = null; cmdMode = null; pings = []; mapPings = []; ghosts = new Map(); netEv = []; netTc = []; lastAlert = null; needCenter = false; demoAim = null;
   snapQ = []; play.reset(); lastPlay = 0; lastK = -1; snapGap = 100; lost = null; netWait(''); wantRematch = [false, false]; $('bQuit').textContent = 'Leave game'; quitArmed = 0;
   vis.fill(reveal ? 1 : 0); expl.fill(reveal ? 1 : 0);
-  if (mode === 'guest') { W = Sim.mirror(o.seed, o.map); needCenter = true; }
+  const n = o.n === 4 ? 4 : 2; outSeen = 0;
+  if (mode === 'guest') { W = Sim.mirror(o.seed, o.map, n); needCenter = true; }
   else {
-    W = Sim.create(o.seed, { ai: demo ? ['normal', 'normal'] : mode === 'sp' ? [null, o.diff] : [], map: o.map });
+    // a team game here is the two of you (players 0 and 1) against two computers (2 and 3)
+    const ai = demo ? (n === 4 ? ['normal', 'normal', 'normal', 'normal'] : ['normal', 'normal']) : mode === 'sp' ? [null, o.diff] : n === 4 ? [null, null, o.diff || 'normal', o.diff || 'normal'] : [];
+    W = Sim.create(o.seed, { ai, map: o.map, n });
     if (demo) { for (let i = 0; i < 6400 && W.winner < 0; i++) { Sim.step(W); W.events.length = 0; } W.tchg.length = 0; }
   }
   R.load(W, o.seed, { reveal });
@@ -144,9 +153,13 @@ function newGame(o) {
 /* The menu's backdrop is a demo game on the layout in the map picture: the room's layout for a guest, otherwise the player's own pick.
    Random keeps Grassland behind it. */
 let demoSig = '';
-function backdrop() { return role === 'guest' && inRoom() && lobbySeed != null ? { map: lobbyMap, seed: lobbySeed } : { map: mapPick, seed: seeds[mapPick] }; }
-function startDemo() { const b = backdrop(), map = b.map === 'random' ? 'grass' : b.map; demoSig = map + ':' + b.seed; newGame({ mode: 'demo', seed: b.seed, map }); }
-function syncBackdrop() { if (!demo) return; const b = backdrop(); if ((b.map === 'random' ? 'grass' : b.map) + ':' + b.seed !== demoSig) startDemo(); }
+function backdrop() {
+  if (role === 'guest' && inRoom() && lobbySeed != null) return { map: lobbyMap, seed: lobbySeed, n: lobbyN };
+  return { map: mapPick, seed: seeds[mapPick], n: role === 'host' && inRoom() ? teamN : 2 };
+}
+const bdSig = b => (b.map === 'random' ? 'grass' : b.map) + ':' + b.seed + (b.n === 4 ? ':4' : '');
+function startDemo() { const b = backdrop(); demoSig = bdSig(b); newGame({ mode: 'demo', seed: b.seed, map: b.map === 'random' ? 'grass' : b.map, n: b.n }); }
+function syncBackdrop() { if (demo && bdSig(backdrop()) !== demoSig) startDemo(); }
 /* "You are Red · Direct connection · 42 ms": the round trip is measured by the heartbeats and refreshed every second. */
 function sideLabel() {
   let h = '';
@@ -169,12 +182,18 @@ function endGame(winner, title, sub) {
   if (over) return; over = true; lost = null; netWait('');
   if (demo) { setTimeout(() => { if (demo) startDemo(); }, 4000); return; }
   reveal = true; updateFog(); placing = null; cmdMode = null;
-  const won = winner === me, P = W.players, t = W.tick / Sim.TPS;
+  const won = winner >= 0 && winner === myTeam(), P = W.players, t = W.tick / Sim.TPS;
   $('endT').textContent = title || (won ? 'Victory' : 'Defeat');
-  $('endS').textContent = sub || (won ? 'The enemy Town Center has fallen.' : 'Your Town Center has fallen.');
+  $('endS').textContent = sub || (teamGame() ? (won ? 'Both enemy Town Centers have fallen.' : 'Both of your Town Centers have fallen.') : won ? 'The enemy Town Center has fallen.' : 'Your Town Center has fallen.');
   $('endK').textContent = Sim.MAPN[W.map] + ' · over after ' + Math.floor(t / 60) + ' min ' + Math.floor(t % 60) + ' s';
   const row = (n, a, b) => '<tr><th>' + n + '</th><td>' + a + '</td><td>' + b + '</td></tr>';
-  $('endStats').innerHTML = '<tr><th></th><th style="color:' + COL[me].l + '">You</th><th style="color:' + COL[1 - me].l + '">Opponent</th></tr>' + row('Units killed', P[me].kills, P[1 - me].kills) + row('Units lost', P[me].lost, P[1 - me].lost) + row('Buildings destroyed', P[me].razed, P[1 - me].razed);
+  if (teamGame()) {
+    // you, your ally, then the two on the other side
+    const ord = [me, allyOf(me)]; for (let q = 0; q < W.n; q++) if (ord.indexOf(q) < 0) ord.push(q);
+    const head = ord.map(q => '<th style="color:' + COL[q].l + '">' + esc(q === me ? 'You' : who(q)) + '</th>').join('');
+    const r2 = (nm, f) => '<tr><th>' + nm + '</th>' + ord.map(q => '<td>' + f(P[q]) + '</td>').join('') + '</tr>';
+    $('endStats').innerHTML = '<tr><th></th>' + head + '</tr>' + r2('Units killed', x => x.kills) + r2('Units lost', x => x.lost) + r2('Buildings destroyed', x => x.razed);
+  } else $('endStats').innerHTML = '<tr><th></th><th style="color:' + COL[me].l + '">You</th><th style="color:' + COL[1 - me].l + '">Opponent</th></tr>' + row('Units killed', P[me].kills, P[1 - me].kills) + row('Units lost', P[me].lost, P[1 - me].lost) + row('Buildings destroyed', P[me].razed, P[1 - me].razed);
   $('end').hidden = false; sfx(won ? 'win' : 'lose'); endRematchUI();
 }
 function issue(c) { if (demo || over) return; if (mode === 'guest') { if (net && net.ready()) net.send({ t: 'cmd', c }); } else Sim.cmd(W, me, c); }
@@ -192,7 +211,7 @@ function onEvent(ev) {
     case 'bell': if (ev.o === me && !demo) { sfx('bell'); showMsg(ev.left ? 'Town bell! No room for ' + ev.left + ' villager' + (ev.left > 1 ? 's' : '') + ': build more houses' : 'Town bell! Villagers are taking shelter', ev.left ? 'bad' : 'ok'); hudSig = ''; cmdSig = ''; } break;
     case 'clear': if (ev.o === me && !demo) { sfx('clear'); showMsg('All clear. Back to work', 'ok'); hudSig = ''; cmdSig = ''; } break;
     case 'tech': if (ev.o === me && !demo) { sfx('done'); showMsg(Sim.TECH[ev.t].n + ' researched', 'ok'); hudSig = ''; cmdSig = ''; } break;
-    case 'age': if (!demo) { if (ev.o === me) { sfx('age'); showMsg('You have reached the Castle Age', 'ok'); } else showMsg('The enemy has reached the Castle Age', 'bad'); hudSig = ''; cmdSig = ''; } break;
+    case 'age': if (!demo) { if (ev.o === me) { sfx('age'); showMsg('You have reached the Castle Age', 'ok'); } else if (friend(ev.o)) showMsg(who(ev.o) + ' has reached the Castle Age', 'ok'); else showMsg((teamGame() ? who(ev.o) : 'The enemy') + ' has reached the Castle Age', 'bad'); hudSig = ''; cmdSig = ''; } break;
     case 'conv': if (!demo && (ev.o === me || ev.from === me)) { sfx('conv'); const nm = W.players[ev.o].st.u[ev.k].n; showMsg(ev.o === me ? 'Your monk converted an enemy ' + nm : 'Your ' + nm + ' was converted by an enemy monk', ev.o === me ? 'ok' : 'bad'); if (ev.from === me && selSet.has(ev.id)) setSel(sel.filter(i => i !== ev.id), true); } break;
     case 'alert': if (ev.o === me && !demo) { lastAlert = { x: ev.x, y: ev.y }; pings.push({ x: ev.x, y: ev.y, t: 0 }); if (!onScreen(ev.x, ev.y)) { showMsg('You are under attack. Press Space to look.', 'bad'); sfx('horn'); } } break;
   }
@@ -204,6 +223,7 @@ function stepSim() {
   if (W.tick % 5 === 0) updateFog();
   // A snapshot every tick on a local link and every other tick over the internet; always on the tick the game ends, since the host stops stepping then.
   if (mode === 'host' && (W.tick % snapEvery === 0 || W.winner >= 0)) { if (net && net.ready()) { const s = Sim.snapshot(W); s.t = 'snap'; s.ev = netEv; s.tc = netTc; net.send(s); } netEv = []; netTc = []; }
+  if (!demo && W.n > 2) fallNews();   // here too, so a host tab in the background still says so
   if (W.winner >= 0) endGame(W.winner);
 }
 /* The guest plays snapshots back on the host's own clock, a little behind it (see NET.playback), so uneven arrival doesn't make units stutter. */
@@ -273,11 +293,11 @@ function smart(px, py, alt) {
   if (!us.length) { let any = false; for (const b of es) if (BD[b.k].train) { issue({ c: 'rally', b: b.id, x: wx | 0, y: wy | 0 }); any = true; } if (any) { mark(wx, wy, 0xffffff); sfx('ack'); } return; }
   const ids = us.map(e => e.id), vids = us.filter(e => e.k === 'vil').map(e => e.id), mids = us.filter(e => e.k !== 'vil').map(e => e.id);
   const t = pickAt(px, py); sfx('ack');
-  if (t && t.o !== me) { issue({ c: 'attack', ids, t: t.id }); mark(t.x, t.y, 0xff5a4a); return; }
+  if (t && foe(t.o)) { issue({ c: 'attack', ids, t: t.id }); mark(t.x, t.y, 0xff5a4a); return; }
   const kids = us.filter(e => e.k === 'monk').map(e => e.id);
   if (t && t.u && kids.length && t.hp < maxHp(t)) { issue({ c: 'heal', ids: kids, t: t.id }); const rest = ids.filter(i => kids.indexOf(i) < 0); if (rest.length) issue({ c: 'move', ids: rest, x: wx | 0, y: wy | 0 }); mark(t.x, t.y, 0x8fe0a8); return; }
   if (t && !t.u && vids.length && alt && t.o === me && t.done && Sim.GAR[t.k]) { issue({ c: 'garrison', ids: vids, b: t.id }); mark(t.x, t.y, 0xf2c94c); return; }
-  if (t && !t.u && vids.length) {
+  if (t && !t.u && vids.length && t.o === me) {
     if (!t.done || t.hp < BD[t.k].hp) issue({ c: 'assist', ids: vids, b: t.id });
     else if (t.k === 'farm') issue({ c: 'gather', ids: vids, b: t.id });
     else if (BD[t.k].drop) issue({ c: 'ret', ids: vids });
@@ -322,11 +342,13 @@ function slots() {
   const S = []; if (!W || demo || over) return S; const es = selEnts(); if (!es.length || es[0].o !== me) return S;
   const us = es.filter(e => e.u), P = W.players[me];
   if (us.length) {
-    if (us.every(e => e.k === 'vil')) BUILDS.forEach((k, i) => S[i] = { t: 'build', k, name: 'Build ' + BD[k].n, cost: BD[k].cost, desc: DESC[k], ic: 'ic-' + k + '-' + me, why: BD[k].age && P.age < BD[k].age ? 'Requires the Castle Age' : '' });
+    if (P.out) { if (us.some(e => e.k !== 'monk' && e.k !== 'vil')) S[0] = { t: 'amove', k: '', name: 'Attack-move', desc: 'Then click the ground: the units go there and fight anything on the way.', ic: 'ic-amove' }; }
+    else if (us.every(e => e.k === 'vil')) BUILDS.forEach((k, i) => S[i] = { t: 'build', k, name: 'Build ' + BD[k].n, cost: BD[k].cost, desc: DESC[k], ic: 'ic-' + k + '-' + me, why: BD[k].age && P.age < BD[k].age ? 'Requires the Castle Age' : '' });
     else if (us.some(e => e.k !== 'monk')) S[0] = { t: 'amove', k: '', name: 'Attack-move', desc: 'Then click the ground: the units go there and fight anything on the way.', ic: 'ic-amove' };
     S[11] = { t: 'stop', k: '', name: 'Stop', desc: 'Drop the current order.', ic: 'ic-stop' };
   } else {
     const b = es[0];
+    if (P.out) return S;
     if (b.done) (BD[b.k].train || []).forEach((u, i) => { const d = P.st.u[u]; S[i] = { t: 'train', k: u, name: 'Train ' + d.n, cost: UD[u].cost, desc: DESC[u], ic: icOf(u, me) }; });
     if (b.done && b.k === 'tc') {
       if (!P.age) S[1] = techSlot(b, 'castle');
@@ -436,9 +458,9 @@ function barHTML(f, cls) { return '<div class="bar ' + (cls || (f > .6 ? '' : f 
 const qTime = k => Sim.TECH[k] ? Sim.TECH[k].time : UD[k].time, qName = k => Sim.TECH[k] ? Sim.TECH[k].n : W.players[me].st.u[k].n;
 function infoHTML() {
   const es = selEnts();
-  if (!es.length) return '<div class="hint"><b>Destroy the enemy Town Center to win.</b><br>Select your villagers to gather and build. Train soldiers at the Barracks, Archery Range and Stable, and upgrade them at the Blacksmith. Advance to the Castle Age for Monks and stronger troops. Hold the right mouse button and drag to look around.</div>';
+  if (!es.length) return '<div class="hint"><b>' + (teamGame() ? (W.players[me].out ? 'Your Town Center has fallen: your army fights on. Destroy both enemy Town Centers to win.' : 'Destroy both enemy Town Centers to win. Your ally is ' + esc(who(allyOf(me))) + '.') : 'Destroy the enemy Town Center to win.') + '</b><br>Select your villagers to gather and build. Train soldiers at the Barracks, Archery Range and Stable, and upgrade them at the Blacksmith. Advance to the Castle Age for Monks and stronger troops. Hold the right mouse button and drag to look around.</div>';
   if (es.length === 1) {
-    const e = es[0], own = e.o === me, mx = maxHp(e); let h = '<div class="port ' + (e.u ? icOf(e.k, e.o) : 'ic-' + e.k + '-' + e.o) + '"></div><div class="meta"><h3>' + esc(nameOf(e)) + '<small style="color:' + COL[e.o].l + '">' + (own ? 'Yours' : 'Enemy') + '</small></h3>' + barHTML(e.hp / mx) + '<div class="stat"><b>' + Math.max(0, Math.ceil(e.hp)) + '</b> / ' + mx + ' health</div>';
+    const e = es[0], own = e.o === me, mx = maxHp(e); let h = '<div class="port ' + (e.u ? icOf(e.k, e.o) : 'ic-' + e.k + '-' + e.o) + '"></div><div class="meta"><h3>' + esc(nameOf(e)) + '<small style="color:' + COL[e.o].l + '">' + (own ? 'Yours' : friend(e.o) ? 'Ally' + (teamGame() ? ' · ' + esc(who(e.o)) : '') : teamGame() ? 'Enemy · ' + esc(who(e.o)) : 'Enemy') + '</small></h3>' + barHTML(e.hp / mx) + '<div class="stat"><b>' + Math.max(0, Math.ceil(e.hp)) + '</b> / ' + mx + ' health</div>';
     if (e.u) {
       const d = Sim.ust(W, e);
       if (e.k === 'monk') h += '<div class="faith">' + barHTML((e.faith == null ? 100 : e.faith) / 100, 'prog') + '</div><div class="stat">Faith <b>' + Math.floor(e.faith == null ? 100 : e.faith) + '</b> / 100' + ((e.faith == null ? 100 : e.faith) >= 100 ? ' · ready to convert' : ' · recovering') + '</div>';
@@ -458,12 +480,26 @@ function infoHTML() {
   let h = '<div class="multi">'; for (const e of es.slice(0, 30)) h += '<button class="mi ' + (e.u ? icOf(e.k, e.o) : 'ic-' + e.k + '-' + e.o) + '" data-pick="' + e.id + '" title="' + esc(nameOf(e)) + '"><i><u style="width:' + Math.round(Math.max(0, e.hp / maxHp(e)) * 100) + '%"></u></i></button>';
   return h + '</div>';
 }
+/* Team games: say when a Town Center falls, yours or anyone else's, once. */
+let outSeen = 0;
+function fallNews() {
+  if (!teamGame() || over) return;
+  for (let q = 0; q < W.n; q++) {
+    const P = W.players[q]; if (!P.out || (outSeen & 1 << q)) continue; outSeen |= 1 << q;
+    if (P.gone) continue;
+    const a = allyOf(q), aUp = a >= 0 && !W.players[a].out;
+    if (q === me) { showMsg('Your Town Center has fallen. Your army fights on' + (aUp ? ', and your resources now go to ' + who(a) : '') + '.', 'bad'); sfx('lose'); hudSig = ''; cmdSig = ''; setSel([], true); }
+    else if (friend(q)) showMsg(who(q) + '\'s Town Center has fallen. Their resources now go to you.', 'bad');
+    else showMsg(who(q) + '\'s Town Center has fallen.', 'ok');
+  }
+}
 function updateHud(force) {
   if (!W || demo) return;
   const now = performance.now(); if (!force && now - hudT < 200) return; hudT = now;
   const gone = id => { const e = W.ents.get(id); return !e || (e.u && e.gar); };
   if (sel.some(gone)) { sel = sel.filter(id => !gone(id)); selSet = new Set(sel); }
   const P = W.players[me];
+  fallNews();
   for (let i = 0; i < 3; i++) $('r' + i).textContent = P.res[i] | 0;
   $('rp').textContent = P.pop + '/' + Math.min(P.cap, Sim.MAXPOP); $('rwp').classList.toggle('low', P.pop >= Math.min(P.cap, Sim.MAXPOP));
   $('age').textContent = Sim.AGES[P.age || 0];
@@ -483,7 +519,7 @@ function updateHud(force) {
 /* Portraits are rendered the first time something on screen needs them. */
 const madeIc = new Set(); let icSheet = null;
 function ensureIcons(html) {
-  const re = /ic-([a-z]+?)(U?)-([01])\b/g; let m;
+  const re = /ic-([a-z]+?)(U?)-([0-3])\b/g; let m;
   while ((m = re.exec(html))) {
     const cls = m[0]; if (madeIc.has(cls)) continue; madeIc.add(cls);
     const k = m[1], o = +m[3], url = UD[k] ? R.icon('u', k, o, 96, m[2] && UPG[k] ? 1 << Sim.TECH[UPG[k]].i : 0) : BD[k] ? R.icon('b', k, o) : null;
@@ -559,7 +595,7 @@ cv.addEventListener('mousedown', e => {
   if (right) { if (placing || cmdMode) { placing = null; cmdMode = null; cmdSig = ''; updateHud(true); } else rdown = { x: e.clientX, y: e.clientY, vx: R.view.x, vz: R.view.z, moved: false, btn: e.button }; return; }
   if (e.button !== 0) return;
   if (placing) { tryPlace(e.shiftKey); updateHud(true); return; }
-  if (cmdMode === 'amove') { const ids = selEnts().filter(u => u.u && u.o === me).map(u => u.id), t = pickAt(mouse.x, mouse.y); if (t && t.o !== me) issue({ c: 'attack', ids, t: t.id }); else issue({ c: 'amove', ids, x: mouse.wx | 0, y: mouse.wy | 0 }); mark(mouse.wx, mouse.wy, 0xff5a4a); sfx('ack'); cmdMode = null; cmdSig = ''; updateHud(true); return; }
+  if (cmdMode === 'amove') { const ids = selEnts().filter(u => u.u && u.o === me).map(u => u.id), t = pickAt(mouse.x, mouse.y); if (t && foe(t.o)) issue({ c: 'attack', ids, t: t.id }); else issue({ c: 'amove', ids, x: mouse.wx | 0, y: mouse.wy | 0 }); mark(mouse.wx, mouse.wy, 0xff5a4a); sfx('ack'); cmdMode = null; cmdSig = ''; updateHud(true); return; }
   mouse.down = true; mouse.sx = e.clientX; mouse.sy = e.clientY; mouse.drag = false;
 });
 window.addEventListener('mousemove', e => {
@@ -649,21 +685,21 @@ function showMaps() { document.querySelectorAll('[data-map]').forEach(b => { b.c
 const newSeed = () => (Math.random() * 1e9) | 0;
 const seeds = { random: newSeed() }; for (const m of Sim.MAPS) seeds[m] = newSeed();
 const layouts = new Map();
-function layout(seed, map) {
-  const k = map + ':' + seed; let g = layouts.get(k);
-  if (!g) { g = Sim.genMap(seed, map); layouts.set(k, g); if (layouts.size > 16) layouts.delete(layouts.keys().next().value); }
+function layout(seed, map, n) {
+  const k = map + ':' + seed + ':' + (n || 2); let g = layouts.get(k);
+  if (!g) { g = Sim.genMap(seed, map, n); layouts.set(k, g); if (layouts.size > 16) layouts.delete(layouts.keys().next().value); }
   return g;
 }
 const pvSmall = document.createElement('canvas'); pvSmall.width = MW; pvSmall.height = MH;
 const pvSCtx = pvSmall.getContext('2d'), pvImg = pvSCtx.createImageData(MW, MH);
 /* The picture is the minimap's diamond, from the generated tiles and the minimap's colours, with each town marked in its colour.
    Random has its own picture: a quarter of each map and a question mark, since its land is a surprise. */
-function drawPreview(cv, map, seed) {
+function drawPreview(cv, map, seed, n) {
   let tiles, bases = null;
   if (map === 'random') {
     const q = Sim.MAPS.map((m, i) => layout(1000 + i * 77, m).tiles); tiles = new Uint8Array(N);
     for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) tiles[y * MW + x] = q[(x >= MW / 2 ? 1 : 0) + (y >= MH / 2 ? 2 : 0)][y * MW + x];
-  } else { const g = layout(seed, map); tiles = g.tiles; bases = g.bases; }
+  } else { const g = layout(seed, map, n); tiles = g.tiles; bases = g.bases; }
   const d = pvImg.data;
   for (let i = 0; i < N; i++) { const cl = MMC[tiles[i]], f = map === 'random' ? .6 : 1, j = i * 4; d[j] = cl[0] * f; d[j + 1] = cl[1] * f; d[j + 2] = cl[2] * f; d[j + 3] = 255; }
   pvSCtx.putImageData(pvImg, 0, 0);
@@ -674,7 +710,7 @@ function drawPreview(cv, map, seed) {
   c.setTransform(1, 0, 0, 1, 0, 0);
   if (map === 'random') { c.font = '700 ' + Math.round(h * .62) + 'px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineWidth = h * .06; c.strokeStyle = '#0b0a08'; c.fillStyle = '#f3e3b5'; c.strokeText('?', w / 2, h * .54); c.fillText('?', w / 2, h * .54); }
 }
-function drawPreviews() { document.querySelectorAll('[data-map]').forEach(b => drawPreview(b.querySelector('canvas'), b.dataset.map, seeds[b.dataset.map])); }
+function drawPreviews() { document.querySelectorAll('[data-map]').forEach(b => drawPreview(b.querySelector('canvas'), b.dataset.map, seeds[b.dataset.map], b.closest('#lobMaps') ? teamN : 2)); }
 drawPreviews();
 document.querySelectorAll('[data-map]').forEach(b => b.addEventListener('click', () => {
   mapPick = b.dataset.map; try { localStorage.setItem('emberhold.map', mapPick); } catch (e) { } showMaps(); sfx('sel'); syncBackdrop();
@@ -717,7 +753,11 @@ function renderLobby() {
   $('lobH').textContent = lan ? 'Game on this network' : 'Online room';
   if (lan) codeBox(null);
   let h = '';
-  for (let o = 0; o < 2; o++) {
+  const n = host ? teamN : lobbyN, df = host ? teamDiff : lobbyDiff;
+  for (let o = 0; o < n; o++) {
+    if (n === 4 && o === 0) h += '<li class="tm">Your team</li>';
+    if (n === 4 && o === 2) h += '<li class="tm">Against you</li>';
+    if (o >= 2) { h += '<li class="seat cpu">' + sw(o) + '<b>Computer</b><small>' + COL[o].n + ' · ' + DIFFN[df] + '</small></li>'; continue; }
     if (o !== mine && !peerIn) { h += '<li class="seat wait">' + sw(o) + (host ? (lan ? 'Waiting for the second player…' : 'Waiting for your friend to join…') : 'Waiting…') + '</li>'; continue; }
     const tags = [COL[o].n]; if (o === 0) tags.push('host'); if (o === mine) tags.push('you');
     const rt = o !== mine ? rttText() : '';
@@ -725,20 +765,29 @@ function renderLobby() {
   }
   if (h !== seatsSig) { seatsSig = h; $('seats').innerHTML = h; }
   $('lobMaps').hidden = !host; $('lobMapG').hidden = host;
+  $('lobTeam').hidden = !host; $('lobTeamG').hidden = host; $('lobDiff').hidden = !host || teamN !== 4;
+  if (host) document.querySelectorAll('[data-team]').forEach(b => { const on = +b.dataset.team === teamN; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+  if (host) document.querySelectorAll('[data-tdiff]').forEach(b => { const on = b.dataset.tdiff === teamDiff; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+  if (!host) $('lobTeamG').textContent = (lobbyN === 4 ? 'Both of you against two computers (' + DIFFN[lobbyDiff] + ')' : 'Against each other') + ', picked by the host';
   if (!host) {
     $('lobMapGT').textContent = (lobbyMap === 'random' ? 'Random' : Sim.MAPN[lobbyMap] || 'Random') + ', picked by the host';
-    const sig = lobbyMap + ':' + lobbySeed; if (sig !== pvGSig) { pvGSig = sig; drawPreview($('lobMapG').querySelector('canvas'), lobbyMap, lobbySeed != null ? lobbySeed : 0); }
+    const sig = lobbyMap + ':' + lobbySeed + ':' + lobbyN; if (sig !== pvGSig) { pvGSig = sig; drawPreview($('lobMapG').querySelector('canvas'), lobbyMap, lobbySeed != null ? lobbySeed : 0, lobbyN); }
   }
   $('bStart').parentElement.hidden = !host; $('bStart').disabled = !peerIn;
   $('bStartS').textContent = peerIn ? 'Everyone is here' : lan ? 'Waiting for the second player' : 'Waiting for your friend to join';
 }
+/* Host: the game type, one against the other or both together against two computers. */
+const DIFFN = { easy: 'Easy', normal: 'Standard', hard: 'Hard' };
+document.querySelectorAll('[data-team]').forEach(b => b.addEventListener('click', () => { teamN = +b.dataset.team === 4 ? 4 : 2; sfx('sel'); lobbyChanged(); }));
+document.querySelectorAll('[data-tdiff]').forEach(b => b.addEventListener('click', () => { teamDiff = DIFFN[b.dataset.tdiff] ? b.dataset.tdiff : 'normal'; sfx('sel'); lobbyChanged(); }));
+function lobbyChanged() { drawPreviews(); renderLobby(); syncBackdrop(); if (role === 'host' && net && peerIn && inLobby()) net.send(lobbyMsg()); }
 /* Into the room's lobby, from the menu or from the end of a game; the menu's backdrop comes back. */
 function toLobby(note) { if (!demo) startDemo(); wantRematch = [false, false]; lobText(note || ''); showMenu('mLobby'); seatsSig = ''; renderLobby(); chatShow(); }
-const lobbyMsg = () => ({ t: 'lobby', v: VER, map: mapPick, seed: seeds[mapPick], names });
+const lobbyMsg = () => ({ t: 'lobby', v: VER, map: mapPick, seed: seeds[mapPick], n: teamN, diff: teamDiff, names });
 function startMatch() {
   if (role !== 'host' || !net || !peerIn || !net.ready()) return;
   const seed = seeds[mapPick];   // the layout the room has been looking at
-  net.send({ t: 'start', v: VER, seed, map: mapPick, names }); newGame({ mode: 'host', seed, map: mapPick }); setLink();
+  net.send({ t: 'start', v: VER, seed, map: mapPick, n: teamN, diff: teamDiff, names }); newGame({ mode: 'host', seed, map: mapPick, n: teamN, diff: teamDiff }); setLink();
   seeds[mapPick] = newSeed(); drawPreviews();   // fresh land for a rematch on the same map
 }
 
@@ -792,14 +841,22 @@ function hostHello(d) {
   if (running && !demo && over) { wantRematch[1] = 'back'; endRematchUI(); return; }   // back after the game ended: they wait in the lobby for a rematch
   lobText(esc(who(1)) + ' joined the room.'); renderLobby();
 }
-function resumeHost() { net.send({ t: 'resume', v: VER, seed: W.seed, map: W.map, tiles: tilesStr(), names }); lost = null; netWait(''); showMsg(who(1) + ' is back', 'ok'); sfx('done'); setLink(); }
+function resumeHost() { net.send({ t: 'resume', v: VER, seed: W.seed, map: W.map, n: W.n, tiles: tilesStr(), names }); lost = null; netWait(''); showMsg(who(1) + ' is back', 'ok'); sfx('done'); setLink(); }
+const handed = () => teamGame() && !!W.players[1].gone;   // the friend's side already belongs to the host: nothing to wait for
 function hostDrop() {
+  if (handed()) { peerIn = false; return; }
   if (running && !demo && mode === 'host' && !over) { if (!lost) { lost = { why: 'drop', at: performance.now() }; sfx('err'); } else lost.why = 'drop'; return; }   // in a match: wait up to 90 s for a rejoin
   if (peerIn) friendGone(who(1) + ' disconnected.');
 }
+/* Host, team game: the friend is gone for good, so their army and town become the host's and the game goes on. */
+function takeOver(why) { Sim.handOver(W, 1, 0); peerIn = false; lost = null; netWait(''); showMsg(why + ' Their army and town are yours now.', 'bad'); sfx('err'); hudSig = ''; cmdSig = ''; }
+function friendLeft(why) {
+  if (teamGame()) { takeOver(why); return; }
+  peerIn = false; names[1] = ''; endGame(myTeam(), 'Victory', why);
+}
 function hostBye() {
   if (!peerIn) return;
-  if (running && !demo && mode === 'host' && !over) { peerIn = false; names[1] = ''; endGame(me, 'Victory', 'Your friend left the game.'); return; }
+  if (running && !demo && mode === 'host' && !over) { friendLeft(teamGame() ? who(1) + ' left the game.' : 'Your friend left the game.'); return; }
   friendGone(who(1) + ' left the room.');
 }
 /* Host: the friend's seat is free again. The room stays open, so they can come back with the same code. */
@@ -818,11 +875,11 @@ function guestMsg(d) {
     case 'start':
       if (d.v !== VER) { versionFail(d.v); break; }
       peerIn = true; if (Array.isArray(d.names)) names = d.names.map(cleanName);
-      newGame({ mode: 'guest', seed: d.seed, map: d.map }); setLink(); break;
+      newGame({ mode: 'guest', seed: d.seed, map: d.map, n: d.n }); setLink(); break;
     case 'resume': // also reaches a guest who reloaded the page and typed the same code again
       if (d.v !== VER) { versionFail(d.v); break; }
       peerIn = true; if (Array.isArray(d.names)) names = d.names.map(cleanName);
-      if (mode !== 'guest' || !W || over || W.seed !== d.seed || W.map !== d.map) newGame({ mode: 'guest', seed: d.seed, map: d.map });
+      if (mode !== 'guest' || !W || over || W.seed !== d.seed || W.map !== d.map || W.n !== (d.n === 4 ? 4 : 2)) newGame({ mode: 'guest', seed: d.seed, map: d.map, n: d.n });
       for (let i = 0; i < N; i++) { const v = +d.tiles[i]; if (W.tiles[i] !== v) { W.tiles[i] = v; R.tile(i, v); } }
       snapQ = []; play.reset(); lastK = -1; lost = null; netWait(''); showMsg('Reconnected', 'ok'); setLink(); break;
     case 'snap': onSnap(d); break;
@@ -834,7 +891,7 @@ function guestMsg(d) {
   }
 }
 function guestLobby(d) {
-  const first = !peerIn; peerIn = true; lobbyMap = d.map || 'random'; lobbySeed = Number.isInteger(d.seed) ? d.seed : null; if (Array.isArray(d.names)) names = d.names.map(cleanName);
+  const first = !peerIn; peerIn = true; lobbyMap = d.map || 'random'; lobbySeed = Number.isInteger(d.seed) ? d.seed : null; lobbyN = d.n === 4 ? 4 : 2; lobbyDiff = DIFFN[d.diff] ? d.diff : 'normal'; if (Array.isArray(d.names)) names = d.names.map(cleanName);
   if (running && !demo && !over) { toLobby('The host ended the last game while you were away.'); return; }
   if (inLobby()) { renderLobby(); syncBackdrop(); return; }   // the host picked another map
   toLobby(running && !demo && over ? 'The host started a rematch. Waiting for them to press Start.' : 'You joined the room. Waiting for the host to start the match.');
@@ -850,11 +907,11 @@ function guestBye() {
   const lan = net && net.kind === 'lan', inGame = running && !demo && !over && mode === 'guest', ended = running && !demo && over;
   peerIn = false;
   if (lan) {   // the LAN server makes this browser the host next
-    if (inGame) endGame(me, 'Victory', 'The other player left the game.'); else if (ended) endRematchUI(); else lobText('The host left.');
+    if (inGame) { if (teamGame()) endGame(-1, 'Game over', 'The host left the game.'); else endGame(myTeam(), 'Victory', 'The other player left the game.'); } else if (ended) endRematchUI(); else lobText('The host left.');
     return;
   }
   closeNet();
-  if (inGame) { endGame(me, 'Victory', 'The host left the game.'); return; }
+  if (inGame) { if (teamGame()) endGame(-1, 'Game over', 'The host left the game.'); else endGame(myTeam(), 'Victory', 'The host left the game.'); return; }
   if (ended) { endRematchUI('The host left.'); return; }
   showMenu('mOnline'); onText('The host left the room.');
 }
@@ -947,7 +1004,7 @@ $('joinF').addEventListener('submit', e => {
 $('joinCode').addEventListener('input', e => { const v = NET.cleanCode(e.target.value); if (v !== e.target.value) e.target.value = v; });
 $('bStart').addEventListener('click', () => { initAudio(); startMatch(); });
 $('bLobBack').addEventListener('click', () => { const lan = net && net.kind === 'lan'; toMenu(lan ? 'mMain' : 'mOnline'); clearChat(); if (!lan) onText(''); });
-$('bNetEnd').addEventListener('click', () => { if (running && !over) { peerIn = false; endGame(me, 'Victory', 'You ended the game while your friend was away.'); } });
+$('bNetEnd').addEventListener('click', () => { if (running && !over) { if (teamGame()) takeOver('You took over while ' + who(1) + ' was away.'); else { peerIn = false; endGame(myTeam(), 'Victory', 'You ended the game while your friend was away.'); } } });
 
 /* ---- on this network: the LAN server relays between two browsers ---- */
 $('bLan').addEventListener('click', () => {
@@ -974,7 +1031,7 @@ function lanRole(r, urls) {
 function lanPeer(on) {
   if (role === 'host') {
     if (on) { if (inLobby()) lobText('The second player is connecting…'); return; }   // their hello follows
-    if (running && !demo && mode === 'host' && !over) { peerIn = false; names[1] = ''; showMsg('The other player left the game', 'bad'); endGame(me, 'Victory', 'The other player left the game.'); return; }
+    if (running && !demo && mode === 'host' && !over) { if (teamGame()) { takeOver(who(1) + ' left the game.'); return; } peerIn = false; names[1] = ''; showMsg('The other player left the game', 'bad'); endGame(me, 'Victory', 'The other player left the game.'); return; }
     if (peerIn) friendGone(who(1) + ' left.');
     return;
   }
@@ -990,14 +1047,14 @@ function lanDrop() {   // the LAN server itself is gone
 
 /* Online links: the host pauses and the guest waits while the other side is silent; a real drop is rejoined; after 90 s it's over. */
 function netCheck(now) {
-  if (!running || demo || over || !net || net.kind !== 'p2p' || (mode !== 'host' && mode !== 'guest')) return;
+  if (!running || demo || over || !net || net.kind !== 'p2p' || (mode !== 'host' && mode !== 'guest') || (mode === 'host' && handed())) return;
   if (!lost && net.ready() && net.quiet() > 4000) { lost = { why: 'quiet', at: now }; if (mode === 'host') sfx('err'); }
   if (lost && lost.why === 'quiet') { if (!net.ready()) lost.why = 'drop'; else if (net.quiet() < 1500) { lost = null; netWait(''); return; } }
   if (!lost) return;
   const left = Math.max(0, Math.ceil(90 - (now - lost.at) / 1000));
   if (mode === 'host') {
     netWait(lost.why === 'quiet' ? 'Your friend\'s connection stalled. Waiting for it to recover… ' + left + ' s' : 'Your friend\'s connection dropped. Waiting for them to rejoin with code ' + net.code + '… ' + left + ' s', true);
-    if (left <= 0) { peerIn = false; endGame(me, 'Victory', 'Your friend did not come back.'); }   // the room stays open: if they do come back, they can ask for a rematch
+    if (left <= 0) friendLeft(teamGame() ? who(1) + ' did not come back.' : 'Your friend did not come back.');   // the room stays open: if they do come back, they can ask for a rematch
   } else {
     netWait('Connection to the host was lost. Reconnecting… ' + left + ' s', false);
     if (lost.why === 'drop' && now - retryT > 3000 && net.rejoin) { retryT = now; net.rejoin(); }
@@ -1074,7 +1131,7 @@ function boot() {
   $('boot').hidden = true; window.__booted = 1;
   requestAnimationFrame(frame);
 }
-window.__game = { get W() { return W; }, get R() { return R; }, get net() { return net; }, get mode() { return mode; }, newGame, issue, centerOn, hold: v => { simHold = !!v; }, reveal: v => { reveal = !!v; updateFog(); }, advance: n => { for (let i = 0; i < n && !over; i++) stepSim(); }, state: () => ({ mode, me, over, sel, zoom: R.view.zoom, view: { x: R.view.x, z: R.view.z }, placing, paused }),
+window.__game = { get W() { return W; }, get vis() { return vis; }, get R() { return R; }, get net() { return net; }, get mode() { return mode; }, newGame, issue, centerOn, hold: v => { simHold = !!v; }, reveal: v => { reveal = !!v; updateFog(); }, advance: n => { for (let i = 0; i < n && !over; i++) stepSim(); }, state: () => ({ mode, me, over, sel, zoom: R.view.zoom, view: { x: R.view.x, z: R.view.z }, placing, paused }),
   room: () => ({ role, peerIn, names: names.slice(), lobbyMap, lobbySeed, seeds: Object.assign({}, seeds), demoSig, wantRematch: wantRematch.slice(), version: VER, rtt: net && net.rtt ? net.rtt() : null, snapEvery, snaps: snapN, playDelay: Math.round(play.delay), chat: chatLines.map(l => l.el.textContent), pings: mapPings.map(p => ({ o: p.o, x: p.x, y: p.y })) }) };
 setTimeout(boot, 30);
 })();

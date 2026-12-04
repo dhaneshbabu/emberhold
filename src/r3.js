@@ -4,14 +4,14 @@ const R3 = (() => {
 const { TS, MW, MH, UD, BD } = Sim, N = MW * MH, WPX = MW * TS, SQ2 = Math.SQRT2, COS30 = Math.cos(Math.PI / 6), BASE = 64 / (TS * SQ2);
 const CDIR = new THREE.Vector3(COS30 * Math.SQRT1_2, .5, COS30 * Math.SQRT1_2);
 const LDIR = new THREE.Vector3(-.45, .8, .42).normalize();
-const PHEX = [0x2f6fd6, 0xd0362a];
+const PHEX = [0x2f6fd6, 0xd0362a, 0x2f9a45, 0xd8ae1c];
 const UP = new THREE.Vector3(0, 1, 0), XAX = new THREE.Vector3(1, 0, 0), ONE = new THREE.Vector3(1, 1, 1), ARS = new THREE.Vector3(1.5, 1.7, 1.7);
 const WHITE = new THREE.Color(1, 1, 1), col = h => new THREE.Color(h);
 const PC = PHEX.map(col);
 const SKIN = [0xf0c8a0, 0xd9a77c, 0xb87d55, 0x8d5a3b].map(col);
 const COAT = [0x6b4423, 0x3a2a1f, 0x9c6b3e, 0xd8d0c4, 0x5a3a28].map(col);
 const TINT = { trouser: col(0x6a5640), brown: col(0x5a4a38), mail: col(0x8e939b), green: col(0x5a6a3a), hood: col(0x4f6a38), cap: col(0x6b4b2c), metal: col(0xd0d5dc) };
-const SELC = { own: col(0xffffff), foe: col(0xff5a48) };
+const SELC = { own: col(0xffffff), foe: col(0xff5a48), ally: col(0x9be27a) };
 const SHOOT_H = { tc: 62, tower: 74 };
 const NOISE = 'float hsh(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}\nfloat vnz(vec2 p){vec2 i=floor(p),f=fract(p);vec2 u=f*f*(3.-2.*f);return mix(mix(hsh(i),hsh(i+vec2(1,0)),u.x),mix(hsh(i+vec2(0,1)),hsh(i+vec2(1,1)),u.x),u.y);}\n';
 const frac = x => x - Math.floor(x);
@@ -77,7 +77,7 @@ function create(canvas, opts) {
     dark: lam({ color: 0x231912 }), plain: lam({}), crop: lam({}), rock: lam({ map: TX.rock }), leaf: lam({ map: TX.leaf, color: 0xc4d6b4 }), bark: lam({ map: TX.bark }),
     decal: lam({ map: TX.decal, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }),
     gold: fogify(new THREE.MeshPhongMaterial({ vertexColors: true, color: 0xffcf40, emissive: 0x5a3a00, specular: 0xfff0b0, shininess: 70 }), U),
-    cloth0: lam({ color: PHEX[0] }), cloth1: lam({ color: PHEX[1] }), glow: fogify(new THREE.MeshLambertMaterial({ vertexColors: true, color: 0x2a1408, emissive: 0xff7a22, emissiveIntensity: 1.25 }), U),
+    cloth0: lam({ color: PHEX[0] }), cloth1: lam({ color: PHEX[1] }), cloth2: lam({ color: PHEX[2] }), cloth3: lam({ color: PHEX[3] }), glow: fogify(new THREE.MeshLambertMaterial({ vertexColors: true, color: 0x2a1408, emissive: 0xff7a22, emissiveIntensity: 1.25 }), U),
     leafCard: lam({ map: TX.leafA, alphaTest: .5, alphaToCoverage: true, side: THREE.DoubleSide }), fallow: lam({ map: TX.field, color: 0x9c8a74 }),
   };
   const LEAF_DEPTH = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: TX.leafA, alphaTest: .5, side: THREE.DoubleSide });
@@ -386,7 +386,7 @@ function create(canvas, opts) {
     let n = 0, nf = 0;
     if (st.sel) for (const id of st.sel) {
       const e = st.W.ents.get(id); if (!e || (e.u && e.gar)) continue;
-      const c = e.o === st.me ? SELC.own : SELC.foe;
+      const c = e.o === st.me ? SELC.own : st.W.team && st.W.team[e.o] === st.W.team[st.me] ? SELC.ally : SELC.foe;
       if (e.u) {
         if (!st.reveal && e.o !== st.me && !st.vis[Math.floor(e.y / TS) * MW + Math.floor(e.x / TS)]) continue;
         const al = st.alpha == null ? 1 : st.alpha, r = e.k === 'cav' ? 12.5 : 8.5;
@@ -425,7 +425,7 @@ function create(canvas, opts) {
         break;
       }
       case 'conv': if (visAt(ev.x, ev.y)) {   // a column of light rises around the converted unit
-        const c = ev.o === 0 ? [.62, .8, 1] : [1, .72, .62];
+        const c = [[.62, .8, 1], [1, .72, .62], [.66, .95, .7], [1, .92, .6]][ev.o] || [1, 1, 1];
         for (let i = 0; i < 46; i++) { const a = Math.random() * 6.283, r = 6 + Math.random() * 6; fire.add(ev.x + Math.cos(a) * r, 1 + Math.random() * 6, ev.y + Math.sin(a) * r, -Math.cos(a) * 4, 18 + Math.random() * 26, -Math.sin(a) * 4, 1 + Math.random() * .8, 2.2 + Math.random() * 2, i % 3 ? [1, .9, .55] : c, 0, -1.2); }
         marks.push({ x: ev.x, z: ev.y, c: col(0xf4e2a0), t: 0 }); break;
       }

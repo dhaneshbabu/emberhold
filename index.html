@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="emberhold-version" content="61422f25">
+<meta name="emberhold-version" content="4d093d54">
 <title>Emberhold Skirmish</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700;800&family=IM+Fell+English+SC&display=swap" rel="stylesheet">
@@ -152,7 +152,15 @@ table.stats th{color:var(--muted);font-weight:500;font-size:13px}
 .seat .ms{margin-left:auto;font-weight:500;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
 #lobMapG{margin:0;display:flex;align-items:center;gap:14px;font-weight:700;color:var(--vellum)}
 #lobMapG .pv{width:168px;flex:none;background:rgba(26,20,14,.92);border:1px solid #5c4a2e;border-radius:3px;padding:6px}
-#lobMapG[hidden],#lobMaps[hidden],.choices[hidden]{display:none}
+#lobMapG[hidden],#lobMaps[hidden],.choices[hidden],#lobTeam[hidden],#lobDiff[hidden],#lobTeamG[hidden]{display:none}
+.tmodes .mapb{padding:8px 8px;font-size:14.5px}
+.tmodes .mapb span{white-space:normal}
+.tdiffs{margin-top:6px}
+.tdiffs .mapb{flex-direction:row;justify-content:center;gap:6px;padding:6px 6px}
+.tdiffs small{font-weight:400;color:var(--muted);font-size:12px}
+#lobTeamG{margin:0;font-weight:700;color:var(--vellum)}
+.seats .tm{list-style:none;margin:4px 0 -2px;color:var(--muted);font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
+.seat.cpu{color:#d8cdb2;border-style:dashed}
 #lobText{margin-top:12px}
 .big.go{border-left-color:var(--ok);margin-top:4px}
 .big:disabled{opacity:.5;cursor:default}
@@ -247,6 +255,10 @@ body.demo #chat{bottom:20px}
       <h2 id="lobH">Online room</h2>
       <div id="codeBox" hidden><span>Room code</span><b id="codeV"></b></div>
       <ul class="seats" id="seats"></ul>
+      <h2>Game</h2>
+      <div class="maps tmodes" id="lobTeam"><button class="mapb" data-team="2"><span>Against each other</span></button><button class="mapb" data-team="4"><span>Both of you against two computers</span></button></div>
+      <div class="maps tdiffs" id="lobDiff" hidden><button class="mapb" data-tdiff="easy"><span>Easy</span></button><button class="mapb" data-tdiff="normal"><span>Standard</span><small>suggested</small></button><button class="mapb" data-tdiff="hard"><span>Hard</span></button></div>
+      <p id="lobTeamG" hidden></p>
       <h2>Map</h2>
       <div class="maps" id="lobMaps"><button class="mapb" data-map="random"><canvas class="pv" width="200" height="100" aria-hidden="true"></canvas><span>Random</span></button><button class="mapb" data-map="grass"><canvas class="pv" width="200" height="100" aria-hidden="true"></canvas><span>Grassland</span></button><button class="mapb" data-map="forest"><canvas class="pv" width="200" height="100" aria-hidden="true"></canvas><span>Black Forest</span></button><button class="mapb" data-map="lakes"><canvas class="pv" width="200" height="100" aria-hidden="true"></canvas><span>Lakes</span></button><button class="mapb" data-map="river"><canvas class="pv" width="200" height="100" aria-hidden="true"></canvas><span>River</span></button></div>
       <div id="lobMapG" hidden><canvas class="pv" width="336" height="168" aria-hidden="true"></canvas><span id="lobMapGT"></span></div>
@@ -389,7 +401,8 @@ const MAPS = ['grass', 'forest', 'lakes', 'river'], MAPN = { grass: 'Grassland',
 function mapStyle(seed, style) { return MAPS.indexOf(style) >= 0 ? style : MAPS[(rng32(seed ^ 0x51ed27)() * MAPS.length) | 0]; }
 /* Every map is drawn with the towns in the top-left and bottom-right corners and is point-symmetric, so both sides get the same land.
    Then it may be mirrored left to right and the towns swapped, which puts each player in any of the four corners. */
-function genMap(seed, style) {
+function genMap(seed, style, n) {
+  if (n === 4) return genMap4(seed, style);
   style = mapStyle(seed, style);
   let t = null; for (let i = 0; i < 60 && !t; i++) t = tryGen(seed + i * 7919, style);
   if (!t) t = new Uint8Array(N);
@@ -398,11 +411,31 @@ function genMap(seed, style) {
   const A = flip ? [MW - 11, 8] : [8, 8], B = flip ? [8, MH - 11] : [MW - 11, MH - 11];
   return { tiles: t, bases: c & 1 ? [B, A] : [A, B], style };
 }
-function tryGen(seed, style) {
+/* Four towns: the map is drawn for the top-left town and mirrored left to right and top to bottom, so all four get the same land.
+   Allies hold neighbouring corners: players 0 and 1 along one side, 2 and 3 along the other. On River the water runs between the teams.
+   The map may be turned a quarter (the teams face each other left and right instead of top and bottom) and the corners shuffled. */
+function genMap4(seed, style) {
+  style = mapStyle(seed, style);
+  let t = null; for (let i = 0; i < 60 && !t; i++) t = tryGen(seed + i * 7919, style, true);
+  if (!t) t = new Uint8Array(N);
+  const c = (rng32(seed ^ 0x3c6ef372)() * 8) | 0;
+  if (c & 1) { const f = new Uint8Array(N); for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) f[y * MW + x] = t[x * MW + y]; t = f; }
+  const lo = 8, hi = MW - 11, corner = (a, b) => c & 1 ? [b, a] : [a, b];   // a runs along the shared side, b picks the side
+  let A = [corner(lo, lo), corner(hi, lo)], B = [corner(lo, hi), corner(hi, hi)];
+  if (c & 2) [A, B] = [B, A];
+  if (c & 4) { A = [A[1], A[0]]; B = [B[1], B[0]]; }
+  return { tiles: t, bases: [A[0], A[1], B[0], B[1]], style, n: 4 };
+}
+function tryGen(seed, style, four) {
   const r = rng32(seed), t = new Uint8Array(N), BX = 9.5, BY = 9.5, CX = MW / 2 - .5, CY = MH / 2 - .5;
   let guard = false;   // when set, nothing but water may replace water
-  const dB = (x, y) => Math.min(Math.hypot(x + .5 - BX, y + .5 - BY), Math.hypot(MW - x - .5 - BX, MH - y - .5 - BY));
-  const set = (x, y, v, minD) => { x = Math.round(x); y = Math.round(y); if (x < 0 || y < 0 || x >= MW || y >= MH || dB(x, y) < minD) return; const i = y * MW + x; if (guard && v !== WATER && t[i] === WATER) return; t[i] = v; t[(MH - 1 - y) * MW + (MW - 1 - x)] = v; };
+  const dB = four ? (x, y) => Math.hypot(Math.min(x + .5, MW - x - .5) - BX, Math.min(y + .5, MH - y - .5) - BY)
+    : (x, y) => Math.min(Math.hypot(x + .5 - BX, y + .5 - BY), Math.hypot(MW - x - .5 - BX, MH - y - .5 - BY));
+  const put = (i, v) => { if (!(guard && v !== WATER && t[i] === WATER)) t[i] = v; };
+  const set = four
+    ? (x, y, v, minD) => { x = Math.round(x); y = Math.round(y); if (x < 0 || y < 0 || x >= MW || y >= MH || dB(x, y) < minD) return; const X = MW - 1 - x, Y = MH - 1 - y; put(y * MW + x, v); put(y * MW + X, v); put(Y * MW + x, v); put(Y * MW + X, v); }
+    : (x, y, v, minD) => { x = Math.round(x); y = Math.round(y); if (x < 0 || y < 0 || x >= MW || y >= MH || dB(x, y) < minD) return; const i = y * MW + x; if (guard && v !== WATER && t[i] === WATER) return; t[i] = v; t[(MH - 1 - y) * MW + (MW - 1 - x)] = v; };
+  const half = k => four ? Math.max(1, Math.round(k / 2)) : k;   // four mirrored copies instead of two: half as many features
   const blob = (cx, cy, n, v, minD, R) => { for (let i = 0; i < n; i++) { const a = r() * 6.283, d = Math.sqrt(r()) * R * (0.35 + 0.65 * r()); set(cx + Math.cos(a) * d, cy + Math.sin(a) * d, v, minD); } };
   const disc = (cx, cy, R, v, minD) => { for (let y = Math.floor(cy - R); y <= cy + R; y++) for (let x = Math.floor(cx - R); x <= cx + R; x++) if ((x + .5 - cx) ** 2 + (y + .5 - cy) ** 2 <= R * R) set(x, y, v, minD || 0); };
   const at = (a, d) => [BX - .5 + Math.cos(a) * d, BY - .5 + Math.sin(a) * d];
@@ -415,13 +448,14 @@ function tryGen(seed, style) {
     p = at(a0 + 2.1, 6.5); blob(p[0], p[1], 16, BERRY, 4.6, 1.3);
     p = at(a0 + 4.2, 7); blob(p[0], p[1], 14, GOLD, 4.8, 1.25);
     p = at(0.785 + (r() - .5), 15.5); blob(p[0], p[1], 14, GOLD, 9, 1.3);
-    if (extra !== false) { blob(24 + r() * 6, 34 + r() * 6, 16, GOLD, 14, 1.4); blob(18 + r() * 26, 18 + r() * 26, 14, BERRY, 13, 1.3); }
+    if (extra !== false && !four) { blob(24 + r() * 6, 34 + r() * 6, 16, GOLD, 14, 1.4); blob(18 + r() * 26, 18 + r() * 26, 14, BERRY, 13, 1.3); }
+    if (four) { blob(24 + r() * 5, 14 + r() * 6, 14, GOLD, 12, 1.3); blob(13 + r() * 8, 22 + r() * 6, 12, BERRY, 12, 1.2); }   // toward the ally and toward the enemy
   };
   if (style === 'forest') {
     // Black Forest: woods everywhere but the towns, some glades, and roads that wind from each town to the middle
     for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) set(x, y, TREE, 8.4);
-    for (let i = 0; i < 46; i++) disc(2 + r() * 60, 2 + r() * 60, 1.4 + r() * 2.5, GRASS);
-    const ac = Math.atan2(CY - BY, CX - BX), roads = 2 + (r() < .55 ? 1 : 0), stops = [];
+    for (let i = 0, n = half(46); i < n; i++) disc(2 + r() * 60, 2 + r() * 60, 1.4 + r() * 2.5, GRASS);
+    const ac = Math.atan2(CY - BY, CX - BX), roads = four ? 2 : 2 + (r() < .55 ? 1 : 0), stops = [];
     for (let k = 0; k < roads; k++) {
       const off = (k - (roads - 1) / 2) * 1.05; let h = ac + off, x = BX + Math.cos(h) * 6, y = BY + Math.sin(h) * 6;
       for (let st = 0; st < 90; st++) {
@@ -437,9 +471,17 @@ function tryGen(seed, style) {
     stops.forEach(([x, y, h], i) => { const s = i % 2 ? 1 : -1, gx = x + Math.cos(h + s * 1.57) * 3.4, gy = y + Math.sin(h + s * 1.57) * 3.4; disc((x + gx) / 2, (y + gy) / 2, 2.2, GRASS); disc(gx, gy, 2.4, GRASS); blob(gx, gy, 12, i === 1 ? BERRY : GOLD, 9, 1.2); });
   } else if (style === 'lakes') {
     // Lakes: two big lakes and a few ponds, with lighter woods
-    for (let i = 0; i < 2; i++) lake(16 + r() * 32, 16 + r() * 32, 3.6 + r() * 1.6, 13);
-    for (let i = 0; i < 3; i++) lake(4 + r() * 56, 4 + r() * 56, 1.6 + r() * 1.2, 12);
-    woods(8, 8.5); guard = true; home(r() * 6.283);
+    for (let i = 0, n = four ? 1 : 2; i < n; i++) lake(16 + r() * 32, 16 + r() * 32, 3.6 + r() * 1.6, 13);
+    for (let i = 0, n = half(3); i < n; i++) lake(4 + r() * 56, 4 + r() * 56, 1.6 + r() * 1.2, 12);
+    woods(half(8), 8.5); guard = true; home(r() * 6.283);
+  } else if (style === 'river' && four) {
+    // River with four towns: it runs across the middle between the teams, with a ford near each end and one in the middle
+    const amp = .5 + r() * .7, f1 = .14 + r() * .08, ph = r() * 6.283;
+    for (let x = 0; x <= CX + .5; x += .5) disc(x, CY + amp * Math.sin(f1 * x + ph), 1.7 + .35 * Math.sin(x * .37), WATER, 8);
+    guard = true; woods(half(9), 8.5); home(r() * 6.283);   // woods never dam the river
+    for (let x = 4; x < CX - 2; x += 2.6) { if (r() < .45) continue; blob(x, CY - 4 - r() * 2.4, 9, TREE, 8.5, 1.7); }
+    guard = false;
+    for (const x of [14 + r() * 5, CX]) disc(x, CY, 2.5, GRASS);   // fords between the towns and the middle, not straight across from a town
   } else if (style === 'river') {
     // River: it runs corner to corner between the towns, with a ford in the middle and one on each side
     const amp = (1.6 + r() * 1.8) * (r() < .5 ? -1 : 1), f1 = .1 + r() * .08, amp2 = (r() - .5) * 1.6, f2 = .21 + r() * .06, L = Math.hypot(CX, CY) + 3;
@@ -451,8 +493,8 @@ function tryGen(seed, style) {
     const fs = 15 + r() * 8; for (const s0 of [0, fs]) { const p = path(s0); disc(p[0], p[1], 2.5, GRASS); }
   } else {
     // Grassland: open ground, scattered woods and two ponds
-    for (let i = 0; i < 2; i++) blob(10 + r() * 44, 10 + r() * 44, 45, WATER, 14, 3.2);
-    woods(12, 8.5); home(r() * 6.283);
+    for (let i = 0, n = four ? 1 : 2; i < n; i++) blob(10 + r() * 44, 10 + r() * 44, 45, WATER, 14, 3.2);
+    woods(half(12), 8.5); home(r() * 6.283);
   }
   // both towns must be connected, and each needs food, gold and wood it can actually walk to
   const sx = 9, sy = 12, goal = (MH - 13) * MW + (MW - 10), q = [sy * MW + sx], seen = new Uint8Array(N);
@@ -460,6 +502,7 @@ function tryGen(seed, style) {
   for (let h = 0; h < q.length; h++) { const c = q[h], x = c % MW, y = (c / MW) | 0;
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + dx, ny = y + dy, n = ny * MW + nx; if (nx < 0 || ny < 0 || nx >= MW || ny >= MH || seen[n] || t[n]) continue; seen[n] = 1; q.push(n); } }
   if (!seen[goal]) return null;
+  if (four && !seen[sy * MW + (MW - 10)]) return null;   // the neighbouring ally can be reached too
   let nb = 0, ng = 0, nt = 0;
   for (let y = 0; y < 28; y++) for (let x = 0; x < 28; x++) {
     const i = y * MW + x, v = t[i]; if (v !== BERRY && v !== GOLD && v !== TREE) continue;
@@ -471,22 +514,25 @@ function tryGen(seed, style) {
 
 /* ---------- world ---------- */
 const newPlayer = () => ({ res: [0, 0, 0], pop: 0, cap: 0, kills: 0, lost: 0, razed: 0, alert: -999, housed: -999, gm: 1, bell: 0, tech: 0, age: 0, st: calcStats(0) });
+/* Players and teams: 1v1 is players 0 and 1 on teams 0 and 1. A team game has four players, 0 and 1 against 2 and 3. */
+const teamsFor = n => n === 4 ? [0, 0, 1, 1] : [0, 1];
+const enemy = (w, a, b) => w.team[a] !== w.team[b];
 function create(seed, opts) {
   opts = opts || {};
-  const g = genMap(seed, opts.map), tiles = g.tiles;
-  const w = { seed, map: g.style, tick: 0, tiles, amt: new Float32Array(N), occ: new Int32Array(N), blk: new Uint8Array(N), ents: new Map(), nid: 1, players: [], proj: [], events: [], tchg: [], winner: -1, ais: [], pb: 0, r: rng32(seed ^ 0x5bd1e995) };
+  const n = opts.n === 4 ? 4 : 2, g = genMap(seed, opts.map, n), tiles = g.tiles;
+  const w = { seed, map: g.style, n, team: teamsFor(n), tick: 0, tiles, amt: new Float32Array(N), occ: new Int32Array(N), blk: new Uint8Array(N), ents: new Map(), nid: 1, players: [], proj: [], events: [], tchg: [], winner: -1, ais: [], pb: 0, r: rng32(seed ^ 0x5bd1e995) };
   for (let i = 0; i < N; i++) { w.amt[i] = AMT0[tiles[i]]; w.blk[i] = tiles[i] ? 1 : 0; }
-  for (let p = 0; p < 2; p++) { const P = newPlayer(); P.res = [200, 260, 100]; w.players.push(P); }
-  for (let p = 0; p < 2; p++) {
+  for (let p = 0; p < n; p++) { const P = newPlayer(); P.res = [200, 260, 100]; w.players.push(P); }
+  for (let p = 0; p < n; p++) {
     const [tx, ty] = g.bases[p], down = ty < MH / 2; addBld(w, 'tc', p, tx, ty, true);
     for (let i = 0; i < 3; i++) { const v = addUnit(w, 'vil', p, (tx + 0.5 + i) * TS, (down ? ty + 3.6 : ty - 0.6) * TS); v.face = down ? Math.PI / 2 : -Math.PI / 2; }
   }
-  (opts.ai || []).forEach((d, p) => { if (d && DIFF[d]) { w.ais.push({ p, D: DIFF[d], mode: 0, wave: 0, next: DIFF[d].t0 }); w.players[p].gm = DIFF[d].gm; } });
+  (opts.ai || []).forEach((d, p) => { if (d && DIFF[d]) { w.ais.push({ p, D: DIFF[d], mode: 0, wave: 0, next: DIFF[d].t0, hx: (g.bases[p][0] + 1.5) * TS, hy: (g.bases[p][1] + 1.5) * TS }); w.players[p].gm = DIFF[d].gm; } });
   return w;
 }
-function mirror(seed, map) {
-  const g = genMap(seed, map);
-  return { seed, map: g.style, tick: 0, tiles: g.tiles, amt: null, occ: new Int32Array(N), ents: new Map(), players: [newPlayer(), newPlayer()], winner: -1 };
+function mirror(seed, map, n) {
+  n = n === 4 ? 4 : 2; const g = genMap(seed, map, n), players = []; for (let p = 0; p < n; p++) players.push(newPlayer());
+  return { seed, map: g.style, n, team: teamsFor(n), tick: 0, tiles: g.tiles, amt: null, occ: new Int32Array(N), ents: new Map(), players, winner: -1 };
 }
 function addUnit(w, k, o, x, y) {
   const e = { id: w.nid++, k, o, u: 1, x, y, px: x, py: y, hp: w.players[o].st.u[k].hp, st: 'idle', act: 0, face: o ? Math.PI : 0, cd: 0, carry: 0, ct: 0, gr: -1, gx: 0, gy: 0, gb: 0, tgt: 0, path: null, pi: 0, gk: null, rp: 0, rpc: 0, part: false, bd: 0, bt: 0, am: null, dx: 0, dy: 0, anch: false, hit: -999, gs: 0, gar: 0, prev: null, faith: 100, cv: 0 };
@@ -644,8 +690,37 @@ function kill(w, t, by) {
     if (t.gar && t.gar.length) ejectAll(w, t, false);
     if (by >= 0 && by !== t.o) w.players[by].razed++;
     w.events.push({ e: 'col', x: t.x | 0, y: t.y | 0, k: t.k, o: t.o, w: d.w });
-    if (t.k === 'tc' && w.winner < 0) w.winner = 1 - t.o;
+    if (t.k === 'tc') fallen(w, t.o);
   }
+}
+/* A player whose Town Center falls is out: their army fights on and their towers keep shooting, but they can't build or train, and what
+   they gather goes to an ally who still has a Town Center. A team loses once all its Town Centers are down; w.winner is the winning team. */
+const hasTC = (w, p) => { for (const e of w.ents.values()) if (!e.u && e.k === 'tc' && e.o === p) return true; return false; };
+function fallen(w, p) {
+  if (w.n === 2) { if (w.winner < 0) w.winner = 1 - p; return; }   // 1v1: the game ends at once, as it always has
+  if (hasTC(w, p)) return;
+  const P = w.players[p]; P.out = 1; P.bell = 0;
+  for (const e of Array.from(w.ents.values())) if (e.o === p && !e.u) { if (!e.done) kill(w, e, -1); else if (e.q && e.q.length) { e.q.length = 0; e.qt = 0; } }
+  giveRes(w, p);
+  if (w.winner >= 0) return;
+  const tm = w.team[p]; for (let q = 0; q < w.n; q++) if (w.team[q] === tm && hasTC(w, q)) return;
+  w.winner = 1 - tm;
+}
+function allyUp(w, p) { for (let q = 0; q < w.n; q++) if (q !== p && w.team[q] === w.team[p] && !w.players[q].out) return q; return -1; }
+function giveRes(w, p) { const a = allyUp(w, p); if (a < 0) return; const R = w.players[p].res, A = w.players[a].res; for (let i = 0; i < 3; i++) if (R[i] > 0) { A[i] += R[i]; R[i] = 0; } }
+/* A player who leaves a team game for good hands everything they have to a teammate. */
+function handOver(w, from, to) {
+  if (from === to || w.team[from] !== w.team[to]) return;
+  const F = w.players[from], T = w.players[to];
+  for (const e of w.ents.values()) {
+    if (e.o !== from) continue; e.o = to;
+    if (e.u) { F.pop--; T.pop++; const mx = T.st.u[e.k].hp; if (e.hp > mx) e.hp = mx; }
+    else if (e.done && BD[e.k].pop) { F.cap -= BD[e.k].pop; T.cap += BD[e.k].pop; }
+  }
+  for (const pr of w.proj) if (pr.o === from) pr.o = to;
+  for (let i = 0; i < 3; i++) { T.res[i] += F.res[i]; F.res[i] = 0; }
+  F.out = 1; F.gone = 1; F.bell = 0; if (hasTC(w, to)) T.out = 0;
+  w.ais = w.ais.filter(a => a.p !== from);
 }
 function fire(w, e, t, d) {
   const dm = damage(w, d, t, d.rng > 0);
@@ -658,7 +733,7 @@ function fire(w, e, t, d) {
 function acquire(w, e, rad, inclB) {
   let best = null, bd = rad * rad, bestB = null, bbd = bd;
   for (const t of w.ents.values()) {
-    if (t.o === e.o || (t.u && t.gar)) continue;
+    if (!enemy(w, t.o, e.o) || (t.u && t.gar)) continue;
     const dx = t.x - e.x, dy = t.y - e.y, d2 = dx * dx + dy * dy;
     if (t.u) { if (d2 < bd) { bd = d2; best = t; } }
     else if (inclB && t.k !== 'wall' && t.k !== 'gate') { const s = BD[t.k].w * TS * 0.5, dd = Math.max(0, Math.sqrt(d2) - s); if (dd * dd < bbd) { bbd = dd * dd; bestB = t; } }
@@ -667,7 +742,7 @@ function acquire(w, e, rad, inclB) {
 }
 function nearEnemyBld(w, e, rad) {
   let best = null, bd = rad * rad;
-  for (const t of w.ents.values()) { if (t.o === e.o || t.u) continue; const dx = t.x - e.x, dy = t.y - e.y, d2 = dx * dx + dy * dy; if (d2 < bd) { bd = d2; best = t; } }
+  for (const t of w.ents.values()) { if (!enemy(w, t.o, e.o) || t.u) continue; const dx = t.x - e.x, dy = t.y - e.y, d2 = dx * dx + dy * dy; if (d2 < bd) { bd = d2; best = t; } }
   return best;
 }
 
@@ -786,7 +861,7 @@ function afterTarget(w, e) {
 const tileKey = t => Math.floor(t.x / TS) + Math.floor(t.y / TS) * MW;
 function hurtFriend(w, e, rad) {
   let best = null, bd = rad * rad;
-  for (const t of w.ents.values()) { if (!t.u || t.o !== e.o || t.gar || t.id === e.id || t.hp >= w.players[t.o].st.u[t.k].hp) continue; const d2 = (t.x - e.x) ** 2 + (t.y - e.y) ** 2; if (d2 < bd) { bd = d2; best = t; } }
+  for (const t of w.ents.values()) { if (!t.u || enemy(w, t.o, e.o) || t.gar || t.id === e.id || t.hp >= w.players[t.o].st.u[t.k].hp) continue; const d2 = (t.x - e.x) ** 2 + (t.y - e.y) ** 2; if (d2 < bd) { bd = d2; best = t; } }
   return best;
 }
 /* A converted unit simply changes sides where it stands. */
@@ -836,7 +911,7 @@ function unitTick(w, e) {
       break;
     case 'heal': {
       const t = w.ents.get(e.tgt);
-      if (!t || !t.u || t.o !== e.o || t.gar || t.hp >= w.players[t.o].st.u[t.k].hp) { reset(w, e); const n = hurtFriend(w, e, d.los * TS); if (n) { e.st = 'heal'; e.tgt = n.id; } break; }
+      if (!t || !t.u || enemy(w, t.o, e.o) || t.gar || t.hp >= w.players[t.o].st.u[t.k].hp) { reset(w, e); const n = hurtFriend(w, e, d.los * TS); if (n) { e.st = 'heal'; e.tgt = n.id; } break; }
       const r = approach(w, e, rectOf(t), 50, 'h' + t.id + ':' + tileKey(t), 0);
       if (r === 1) { e.act = 7; e.face = Math.atan2(t.y - e.y, t.x - e.x); t.hp = Math.min(w.players[t.o].st.u[t.k].hp, t.hp + HEAL * DT); if ((w.tick + e.id) % TPS === 0) w.events.push({ e: 'heal', id: t.id, x: t.x | 0, y: t.y | 0 }); }
       else if (r === 2) reset(w, e);
@@ -844,7 +919,7 @@ function unitTick(w, e) {
     }
     case 'conv': {
       const t = w.ents.get(e.tgt);
-      if (!t || !t.u || t.o === e.o || t.gar || t.k === 'monk' || e.faith < 100) { reset(w, e); break; }
+      if (!t || !t.u || !enemy(w, t.o, e.o) || t.gar || t.k === 'monk' || e.faith < 100) { reset(w, e); break; }
       const r = approach(w, e, rectOf(t), d.rng, 'c' + t.id + ':' + tileKey(t), 0);
       if (r === 1) {
         e.act = 8; e.face = Math.atan2(t.y - e.y, t.x - e.x); e.cv += DT;
@@ -866,7 +941,7 @@ function unitTick(w, e) {
     }
     case 'atk': {
       const t = w.ents.get(e.tgt);
-      if (!t || t.o === e.o) { afterTarget(w, e); break; }
+      if (!t || !enemy(w, t.o, e.o)) { afterTarget(w, e); break; }
       const R = rectOf(t), reach = d.rng > 0 ? d.rng : 10 + (t.u ? UD[t.k].r : 0);
       const key = t.u ? 'a' + t.id + ':' + (Math.floor(t.x / TS) + Math.floor(t.y / TS) * MW) : 'a' + t.id;
       const r = approach(w, e, R, reach, key, t.u ? 0 : 1);
@@ -985,7 +1060,7 @@ function bldTick(w, b) {
     if (b.cd > 0) b.cd -= DT;
     else if ((w.tick + b.id) % 4 === 0) {
       const n = b.k === 'tc' ? Math.min(TC_ARROWS, 1 + b.gar.length) : 1, r2 = d.rng * d.rng, list = [];
-      for (const t of w.ents.values()) { if (!t.u || t.o === b.o || t.gar) continue; const dd = (t.x - b.x) ** 2 + (t.y - b.y) ** 2; if (dd < r2) list.push([dd, t]); }
+      for (const t of w.ents.values()) { if (!t.u || !enemy(w, t.o, b.o) || t.gar) continue; const dd = (t.x - b.x) ** 2 + (t.y - b.y) ** 2; if (dd < r2) list.push([dd, t]); }
       if (list.length) { list.sort((p, q) => p[0] - q[0]); b.cd = d.rof; for (let i = 0; i < n; i++) fire(w, b, list[i % Math.min(list.length, 3)][1], d); }
     }
   }
@@ -1022,7 +1097,8 @@ function pay(w, p, cost) {
   for (let i = 0; i < 3; i++) R[i] -= cost[i]; return true;
 }
 function cmd(w, p, c) {
-  if (!c || (p !== 0 && p !== 1)) return;
+  if (!c || !(p >= 0 && p < w.n)) return;
+  if (w.players[p].out && (c.c === 'build' || c.c === 'assist' || c.c === 'train' || c.c === 'research' || c.c === 'bell')) { msg(w, p, 'Your Town Center has fallen: you can no longer build or train'); return; }
   const own = ids => (Array.isArray(ids) ? ids : []).map(i => w.ents.get(i)).filter(e => e && e.o === p);
   const units = () => own(c.ids).filter(e => e.u && !e.gar).map(e => { e.prev = null; return e; });
   switch (c.c) {
@@ -1033,7 +1109,7 @@ function cmd(w, p, c) {
       break;
     }
     case 'attack': {
-      const t = w.ents.get(c.t); if (!t || t.o === p) return;
+      const t = w.ents.get(c.t); if (!t || !enemy(w, t.o, p)) return;
       const us = units(), monks = us.filter(e => e.k === 'monk');
       us.forEach(e => { if (e.k !== 'monk') { reset(w, e); e.st = 'atk'; e.tgt = t.id; } });
       if (monks.length && t.u) {
@@ -1045,7 +1121,7 @@ function cmd(w, p, c) {
       break;
     }
     case 'heal': {
-      const t = w.ents.get(c.t); if (!t || !t.u || t.o !== p) return;
+      const t = w.ents.get(c.t); if (!t || !t.u || enemy(w, t.o, p)) return;
       units().filter(e => e.k === 'monk' && e.id !== t.id).forEach(e => { reset(w, e); e.st = 'heal'; e.tgt = t.id; });
       break;
     }
@@ -1135,12 +1211,18 @@ function researchPlan(D, mix, age) {
 }
 function aiThink(w, ai) {
   const p = ai.p, P = w.players[p], D = ai.D, t = w.tick / TPS;
-  const vils = [], army = [], monks = [], B = {}, foes = [], fb = []; let tc = null, etc = null;
+  if (w.winner >= 0) return;
+  const vils = [], army = [], monks = [], B = {}, foes = [], fb = [], etcs = []; let tc = null, etc = null;
   for (const e of w.ents.values()) {
     if (e.o === p) { if (e.u) (e.k === 'vil' ? vils : e.k === 'monk' ? monks : army).push(e); else { (B[e.k] || (B[e.k] = [])).push(e); if (e.k === 'tc') tc = e; } }
-    else if (e.u) foes.push(e); else { fb.push(e); if (e.k === 'tc') etc = e; }
+    else if (!enemy(w, e.o, p)) continue;
+    else if (e.u) foes.push(e); else { fb.push(e); if (e.k === 'tc') etcs.push(e); }
   }
-  if (!tc || !etc) return;
+  if (tc) ai.hx = tc.x, ai.hy = tc.y;
+  // the enemy town it goes after is the nearest one still standing
+  { let bd = 1e18; for (const b of etcs) { const d = (b.x - ai.hx) ** 2 + (b.y - ai.hy) ** 2; if (d < bd) { bd = d; etc = b; } } }
+  if (!etc) return;
+  if (!tc) { aiFallen(w, ai, army, fb, foes); return; }
   const cnt = k => B[k] ? B[k].length : 0, pend = k => B[k] ? B[k].filter(b => !b.done).length : 0;
   const can = c => P.res[0] >= c[0] && P.res[1] >= c[1] && P.res[2] >= c[2];
   const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -1318,11 +1400,23 @@ function aiThink(w, ai) {
   }
 }
 
+/* A computer player whose Town Center has fallen keeps fighting with what is left: idle soldiers go for the nearest enemy building. */
+function aiFallen(w, ai, army, fb, foes) {
+  for (const a of army) {
+    if (a.st !== 'idle') continue;
+    let tb = null, bd = 1e18;
+    for (const f of foes) { if (f.gar) continue; const d = (f.x - a.x) ** 2 + (f.y - a.y) ** 2; if (d < (8 * TS) ** 2 && d < bd) { bd = d; tb = f; } }
+    if (!tb) for (const b of fb) { const d = (b.x - a.x) ** 2 + (b.y - a.y) ** 2; if (d < bd) { bd = d; tb = b; } }
+    if (tb) cmd(w, ai.p, { c: 'amove', ids: [a.id], x: tb.x, y: tb.y });
+  }
+}
+
 /* ---------- tick ---------- */
 function step(w) {
   w.tick++; w.pb = 14;
   for (const e of w.ents.values()) if (e.u) { e.px = e.x; e.py = e.y; }
   for (const ai of w.ais) if ((w.tick + ai.p * 7) % ai.D.iv === 0) aiThink(w, ai);
+  if (w.n > 2) for (let p = 0; p < w.n; p++) if (w.players[p].out) giveRes(w, p);
   const list = Array.from(w.ents.values()), us = [];
   for (const e of list) { if (!w.ents.has(e.id)) continue; if (e.u) { unitTick(w, e); us.push(e); } else bldTick(w, e); }
   for (let i = w.proj.length - 1; i >= 0; i--) {
@@ -1351,7 +1445,7 @@ function snapshot(w) {
     if (x.u) e.push([x.id, UK.indexOf(x.k), x.o, Math.round(x.x), Math.round(x.y), Math.ceil(x.hp), x.act, Math.round(x.face * 100), (x.ct | 0) + (x.carry >= 1 ? 3 : 0), x.gar | 0, x.k === 'monk' ? x.faith | 0 : 100]);
     else e.push([x.id, 10 + BK.indexOf(x.k), x.o, x.tx, x.ty, Math.ceil(x.hp), x.done ? 100 : Math.min(99, Math.floor(x.prog * 100)), x.q.map(k => TECH[k] ? 100 + TECH[k].i : UK.indexOf(k)), Math.round(x.qt * 10) / 10, x.rx | 0, x.ry | 0, Math.ceil(x.food || 0), x.gar ? x.gar.length : 0]);
   }
-  return { k: w.tick, pl: w.players.map(p => [p.res[0] | 0, p.res[1] | 0, p.res[2] | 0, p.pop, p.cap, p.kills, p.lost, p.razed, p.bell | 0, p.tech, p.age]), e, win: w.winner };
+  return { k: w.tick, pl: w.players.map(p => [p.res[0] | 0, p.res[1] | 0, p.res[2] | 0, p.pop, p.cap, p.kills, p.lost, p.razed, p.bell | 0, p.tech, p.age, (p.out | 0) + (p.gone ? 2 : 0)]), e, win: w.winner };
 }
 function applySnapshot(m, s, alpha) {
   const seen = new Set(); m.occ.fill(0);
@@ -1364,17 +1458,17 @@ function applySnapshot(m, s, alpha) {
     } else {
       const k = BK[a[1] - 10], d = BD[k];
       if (!e) { e = { id, k, o: a[2], u: 0, tx: a[3], ty: a[4], x: (a[3] + d.w / 2) * TS, y: (a[4] + d.h / 2) * TS }; e.px = e.x; e.py = e.y; m.ents.set(id, e); }
-      e.hp = a[5]; e.prog = a[6] / 100; e.done = a[6] >= 100; e.q = a[7].map(i => i >= 100 ? TK[i - 100] : UK[i]); e.qt = a[8]; e.rx = a[9]; e.ry = a[10]; e.food = a[11] || 0; e.garN = a[12] || 0;
+      e.o = a[2]; e.hp = a[5]; e.prog = a[6] / 100; e.done = a[6] >= 100; e.q = a[7].map(i => i >= 100 ? TK[i - 100] : UK[i]); e.qt = a[8]; e.rx = a[9]; e.ry = a[10]; e.food = a[11] || 0; e.garN = a[12] || 0;
       for (let y = e.tx >= 0 ? e.ty : 0; y < e.ty + d.h; y++) for (let x = e.tx; x < e.tx + d.w; x++) m.occ[y * MW + x] = id;
     }
   }
   for (const id of Array.from(m.ents.keys())) if (!seen.has(id)) m.ents.delete(id);
-  s.pl.forEach((a, i) => { const P = m.players[i]; P.res = [a[0], a[1], a[2]]; P.pop = a[3]; P.cap = a[4]; P.kills = a[5]; P.lost = a[6]; P.razed = a[7]; P.bell = a[8] || 0; P.age = a[10] || 0; if ((a[9] | 0) !== P.tech) { P.tech = a[9] | 0; P.st = calcStats(P.tech); } });
+  s.pl.forEach((a, i) => { const P = m.players[i]; P.res = [a[0], a[1], a[2]]; P.pop = a[3]; P.cap = a[4]; P.kills = a[5]; P.lost = a[6]; P.razed = a[7]; P.bell = a[8] || 0; P.age = a[10] || 0; P.out = (a[11] | 0) & 1; P.gone = (a[11] | 0) >> 1; if ((a[9] | 0) !== P.tech) { P.tech = a[9] | 0; P.st = calcStats(P.tech); } });
   m.tick = s.k; m.winner = s.win;
 }
 
 const Sim = { TS, MW, MH, TPS, DT, MAXPOP, GRASS, TREE, GOLD, BERRY, WATER, RES_OF, UD, BD, UK, BK, RNAME, FARM_FOOD, RESEED, GAR, TC_ARROWS, TECH, TK, AGES, MAPS, MAPN, FAITH_T, CASTLE_REQ,
-  create, mirror, genMap, mapStyle, step, cmd, canPlace, snapshot, applySnapshot, rng32, has, calcStats, techBlock, castleNeeds,
+  create, mirror, genMap, mapStyle, enemy, teamsFor, handOver, hasTC, step, cmd, canPlace, snapshot, applySnapshot, rng32, has, calcStats, techBlock, castleNeeds,
   ust: (w, e) => w.players[e.o].st.u[e.k], bst: (w, e) => w.players[e.o].st.b[e.k], _addUnit: addUnit, _addBld: addBld };
 if (typeof module !== 'undefined' && module.exports) module.exports = Sim; else root.Sim = Sim;
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -2591,7 +2685,7 @@ function emitHorse(ps, root, coat, mane, pc, gait, ph, t, id, fade) {
 }
 
 /* ---------- units ---------- */
-const TEAMDIM = [new THREE.Color(), new THREE.Color()];
+const TEAMDIM = [new THREE.Color(), new THREE.Color(), new THREE.Color(), new THREE.Color()];
 const CL = { leg: null, shin: null, chest: null, sleeve: null, fore: null, glove: null, skirt: null, skirtMail: false, belt: null, surcoat: null, cape: null, cowl: null, helm: null, helmC: null, coif: false, plume: null, shield: null, shieldC: null, mail: false, quiver: false };
 function clothes() { for (const k in CL) CL[k] = null; CL.skirtMail = CL.coif = CL.mail = CL.quiver = false; return CL; }
 const hand = (k, rot, roll) => ({ k, rot, roll }), handUp = (k, up, yaw, dx, dy, dz) => ({ k, up, yaw, dx, dy, dz });
@@ -2710,14 +2804,14 @@ const R3 = (() => {
 const { TS, MW, MH, UD, BD } = Sim, N = MW * MH, WPX = MW * TS, SQ2 = Math.SQRT2, COS30 = Math.cos(Math.PI / 6), BASE = 64 / (TS * SQ2);
 const CDIR = new THREE.Vector3(COS30 * Math.SQRT1_2, .5, COS30 * Math.SQRT1_2);
 const LDIR = new THREE.Vector3(-.45, .8, .42).normalize();
-const PHEX = [0x2f6fd6, 0xd0362a];
+const PHEX = [0x2f6fd6, 0xd0362a, 0x2f9a45, 0xd8ae1c];
 const UP = new THREE.Vector3(0, 1, 0), XAX = new THREE.Vector3(1, 0, 0), ONE = new THREE.Vector3(1, 1, 1), ARS = new THREE.Vector3(1.5, 1.7, 1.7);
 const WHITE = new THREE.Color(1, 1, 1), col = h => new THREE.Color(h);
 const PC = PHEX.map(col);
 const SKIN = [0xf0c8a0, 0xd9a77c, 0xb87d55, 0x8d5a3b].map(col);
 const COAT = [0x6b4423, 0x3a2a1f, 0x9c6b3e, 0xd8d0c4, 0x5a3a28].map(col);
 const TINT = { trouser: col(0x6a5640), brown: col(0x5a4a38), mail: col(0x8e939b), green: col(0x5a6a3a), hood: col(0x4f6a38), cap: col(0x6b4b2c), metal: col(0xd0d5dc) };
-const SELC = { own: col(0xffffff), foe: col(0xff5a48) };
+const SELC = { own: col(0xffffff), foe: col(0xff5a48), ally: col(0x9be27a) };
 const SHOOT_H = { tc: 62, tower: 74 };
 const NOISE = 'float hsh(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}\nfloat vnz(vec2 p){vec2 i=floor(p),f=fract(p);vec2 u=f*f*(3.-2.*f);return mix(mix(hsh(i),hsh(i+vec2(1,0)),u.x),mix(hsh(i+vec2(0,1)),hsh(i+vec2(1,1)),u.x),u.y);}\n';
 const frac = x => x - Math.floor(x);
@@ -2783,7 +2877,7 @@ function create(canvas, opts) {
     dark: lam({ color: 0x231912 }), plain: lam({}), crop: lam({}), rock: lam({ map: TX.rock }), leaf: lam({ map: TX.leaf, color: 0xc4d6b4 }), bark: lam({ map: TX.bark }),
     decal: lam({ map: TX.decal, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }),
     gold: fogify(new THREE.MeshPhongMaterial({ vertexColors: true, color: 0xffcf40, emissive: 0x5a3a00, specular: 0xfff0b0, shininess: 70 }), U),
-    cloth0: lam({ color: PHEX[0] }), cloth1: lam({ color: PHEX[1] }), glow: fogify(new THREE.MeshLambertMaterial({ vertexColors: true, color: 0x2a1408, emissive: 0xff7a22, emissiveIntensity: 1.25 }), U),
+    cloth0: lam({ color: PHEX[0] }), cloth1: lam({ color: PHEX[1] }), cloth2: lam({ color: PHEX[2] }), cloth3: lam({ color: PHEX[3] }), glow: fogify(new THREE.MeshLambertMaterial({ vertexColors: true, color: 0x2a1408, emissive: 0xff7a22, emissiveIntensity: 1.25 }), U),
     leafCard: lam({ map: TX.leafA, alphaTest: .5, alphaToCoverage: true, side: THREE.DoubleSide }), fallow: lam({ map: TX.field, color: 0x9c8a74 }),
   };
   const LEAF_DEPTH = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: TX.leafA, alphaTest: .5, side: THREE.DoubleSide });
@@ -3092,7 +3186,7 @@ function create(canvas, opts) {
     let n = 0, nf = 0;
     if (st.sel) for (const id of st.sel) {
       const e = st.W.ents.get(id); if (!e || (e.u && e.gar)) continue;
-      const c = e.o === st.me ? SELC.own : SELC.foe;
+      const c = e.o === st.me ? SELC.own : st.W.team && st.W.team[e.o] === st.W.team[st.me] ? SELC.ally : SELC.foe;
       if (e.u) {
         if (!st.reveal && e.o !== st.me && !st.vis[Math.floor(e.y / TS) * MW + Math.floor(e.x / TS)]) continue;
         const al = st.alpha == null ? 1 : st.alpha, r = e.k === 'cav' ? 12.5 : 8.5;
@@ -3131,7 +3225,7 @@ function create(canvas, opts) {
         break;
       }
       case 'conv': if (visAt(ev.x, ev.y)) {   // a column of light rises around the converted unit
-        const c = ev.o === 0 ? [.62, .8, 1] : [1, .72, .62];
+        const c = [[.62, .8, 1], [1, .72, .62], [.66, .95, .7], [1, .92, .6]][ev.o] || [1, 1, 1];
         for (let i = 0; i < 46; i++) { const a = Math.random() * 6.283, r = 6 + Math.random() * 6; fire.add(ev.x + Math.cos(a) * r, 1 + Math.random() * 6, ev.y + Math.sin(a) * r, -Math.cos(a) * 4, 18 + Math.random() * 26, -Math.sin(a) * 4, 1 + Math.random() * .8, 2.2 + Math.random() * 2, i % 3 ? [1, .9, .55] : c, 0, -1.2); }
         marks.push({ x: ev.x, z: ev.y, c: col(0xf4e2a0), t: 0 }); break;
       }
@@ -3388,7 +3482,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = NET;   // 
 const { TS, MW, MH, UD, BD, UK, BK } = Sim, N = MW * MH, WPX = MW * TS, COS30 = Math.cos(Math.PI / 6);
 const $ = id => document.getElementById(id);
 const cv = $('c'), ctx = cv.getContext('2d');
-const COL = [{ m: '#3f82e0', d: '#234f96', l: '#9cc3f7', n: 'Blue' }, { m: '#dc4c3e', d: '#8f271f', l: '#f6a79e', n: 'Red' }];
+const COL = [{ m: '#3f82e0', d: '#234f96', l: '#9cc3f7', n: 'Blue' }, { m: '#dc4c3e', d: '#8f271f', l: '#f6a79e', n: 'Red' }, { m: '#3fae54', d: '#1f6b2e', l: '#a5e0ae', n: 'Green' }, { m: '#e2bd2c', d: '#94770f', l: '#f6e39a', n: 'Yellow' }];
 const HUD_TOP = 38, HUD_BOT = 190, PING_LIFE = 6;
 const BARH = { tc: 98, tower: 106, house: 50, barracks: 64, range: 46, stable: 54, store: 36, farm: 10, smith: 60, monastery: 84 };
 const BUILDS = ['house', 'farm', 'store', 'barracks', 'range', 'stable', 'tower', 'smith', 'monastery'], HOT = 'QWERASDFZXCV';
@@ -3407,7 +3501,7 @@ const mouse = { x: 0, y: 0, wx: 0, wy: 0, in: false, down: false, sx: 0, sy: 0, 
 const keys = {};
 const vis = new Uint8Array(N), expl = new Uint8Array(N);
 const PAGES_URL = 'https://dhaneshbabu.github.io/emberhold/';
-let net = null, lost = null, retryT = 0, snapQ = [], lastPlay = 0, linkText = '', leaving = false;
+let net = null, lost = null, teamN = 2, teamDiff = 'normal', lobbyN = 2, lobbyDiff = 'normal', retryT = 0, snapQ = [], lastPlay = 0, linkText = '', leaving = false;
 /* Snapshot timing: the host sends one every snapEvery ticks (1 on a local link, 2 over the internet); the guest plays them through an
    adaptive delay (NET.playback) and moves units between two snapshots over snapGap ms, the host time between them. */
 let snapEvery = 2, snapGap = 100, lastK = -1, snapN = 0; const play = NET.playback();
@@ -3480,6 +3574,12 @@ function refreshMouse() { const g = R.toGround(mouse.x, mouse.y); mouse.wx = g.x
 function setMouse(ev) { mouse.x = ev.clientX; mouse.y = ev.clientY; mouse.in = true; refreshMouse(); }
 function resize() { dpr = Math.min(window.devicePixelRatio || 1, 2); cv.width = Math.round(innerWidth * dpr); cv.height = Math.round(innerHeight * dpr); R.resize(innerWidth, innerHeight, dpr); clampCam(); }
 function myTC() { for (const e of W.ents.values()) if (!e.u && e.o === me && e.k === 'tc') return e; return null; }
+/* Teams: in 1v1 everyone else is an enemy; in a team game your ally shares your vision but takes no orders from you. */
+const myTeam = () => W && W.team ? W.team[me] : me;
+const friend = o => o === me || (!!W && !!W.team && W.team[o] === W.team[me]);
+const foe = o => !friend(o);
+const teamGame = () => !!W && W.n > 2;
+const allyOf = o => { if (!W || !W.team) return -1; for (let q = 0; q < W.n; q++) if (q !== o && W.team[q] === W.team[o]) return q; return -1; };
 /* Stats and names follow each player's research (a Spearman becomes a Pikeman). */
 const maxHp = e => e.u ? Sim.ust(W, e).hp : BD[e.k].hp, nameOf = e => e.u ? Sim.ust(W, e).n : BD[e.k].n;
 const upK = (k, o) => UPG[k] && W && Sim.has(W.players[o].tech, UPG[k]) ? k + 'U' : k;
@@ -3488,18 +3588,18 @@ const ix = e => e.px + (e.x - e.px) * alpha, iz = e => e.py + (e.y - e.py) * alp
 function onScreen(x, y) { const p = R.toScreen(x, y, 0); return p.x > -40 && p.y > -60 && p.x < innerWidth + 40 && p.y < innerHeight + 40; }
 
 /* ---------- fog of war ---------- */
-function uVis(e) { if (e.u && e.gar) return false; return reveal || e.o === me || vis[Math.floor(e.y / TS) * MW + Math.floor(e.x / TS)] === 1; }
-function bVis(e) { if (reveal || e.o === me) return true; const d = BD[e.k]; for (let y = e.ty; y < e.ty + d.h; y++) for (let x = e.tx; x < e.tx + d.w; x++) if (vis[y * MW + x]) return true; return false; }
+function uVis(e) { if (e.u && e.gar) return false; return reveal || friend(e.o) || vis[Math.floor(e.y / TS) * MW + Math.floor(e.x / TS)] === 1; }
+function bVis(e) { if (reveal || friend(e.o)) return true; const d = BD[e.k]; for (let y = e.ty; y < e.ty + d.h; y++) for (let x = e.tx; x < e.tx + d.w; x++) if (vis[y * MW + x]) return true; return false; }
 function seen(x, y) { const tx = Math.floor(x / TS), ty = Math.floor(y / TS); return reveal || (tx >= 0 && ty >= 0 && tx < MW && ty < MH && vis[ty * MW + tx] === 1); }
 function updateFog() {
   if (reveal) { vis.fill(1); expl.fill(1); return; }
   vis.fill(0);
   for (const e of W.ents.values()) {
-    if (e.o !== me || (e.u && e.gar)) continue;
+    if (!friend(e.o) || (e.u && e.gar)) continue;
     const r = e.u ? Sim.ust(W, e).los : (e.done ? Sim.bst(W, e).los : 2), cx = Math.floor(e.x / TS), cy = Math.floor(e.y / TS), r2 = (r + .5) * (r + .5);
     for (let y = Math.max(0, cy - r); y <= Math.min(MH - 1, cy + r); y++) for (let x = Math.max(0, cx - r); x <= Math.min(MW - 1, cx + r); x++) if ((x - cx) * (x - cx) + (y - cy) * (y - cy) <= r2) { vis[y * MW + x] = 1; expl[y * MW + x] = 1; }
   }
-  for (const e of W.ents.values()) if (!e.u && e.o !== me && bVis(e)) ghosts.set(e.id, { id: e.id, k: e.k, o: e.o, tx: e.tx, ty: e.ty, x: e.x, y: e.y, done: e.done, u: 0 });
+  for (const e of W.ents.values()) if (!e.u && foe(e.o) && bVis(e)) ghosts.set(e.id, { id: e.id, k: e.k, o: e.o, tx: e.tx, ty: e.ty, x: e.x, y: e.y, done: e.done, u: 0 });
   for (const g of ghosts.values()) if (!W.ents.has(g.id) && bVis(g)) ghosts.delete(g.id);
 }
 
@@ -3509,9 +3609,12 @@ function newGame(o) {
   sel = []; selSet = new Set(); groups = {}; placing = null; cmdMode = null; pings = []; mapPings = []; ghosts = new Map(); netEv = []; netTc = []; lastAlert = null; needCenter = false; demoAim = null;
   snapQ = []; play.reset(); lastPlay = 0; lastK = -1; snapGap = 100; lost = null; netWait(''); wantRematch = [false, false]; $('bQuit').textContent = 'Leave game'; quitArmed = 0;
   vis.fill(reveal ? 1 : 0); expl.fill(reveal ? 1 : 0);
-  if (mode === 'guest') { W = Sim.mirror(o.seed, o.map); needCenter = true; }
+  const n = o.n === 4 ? 4 : 2; outSeen = 0;
+  if (mode === 'guest') { W = Sim.mirror(o.seed, o.map, n); needCenter = true; }
   else {
-    W = Sim.create(o.seed, { ai: demo ? ['normal', 'normal'] : mode === 'sp' ? [null, o.diff] : [], map: o.map });
+    // a team game here is the two of you (players 0 and 1) against two computers (2 and 3)
+    const ai = demo ? (n === 4 ? ['normal', 'normal', 'normal', 'normal'] : ['normal', 'normal']) : mode === 'sp' ? [null, o.diff] : n === 4 ? [null, null, o.diff || 'normal', o.diff || 'normal'] : [];
+    W = Sim.create(o.seed, { ai, map: o.map, n });
     if (demo) { for (let i = 0; i < 6400 && W.winner < 0; i++) { Sim.step(W); W.events.length = 0; } W.tchg.length = 0; }
   }
   R.load(W, o.seed, { reveal });
@@ -3528,9 +3631,13 @@ function newGame(o) {
 /* The menu's backdrop is a demo game on the layout in the map picture: the room's layout for a guest, otherwise the player's own pick.
    Random keeps Grassland behind it. */
 let demoSig = '';
-function backdrop() { return role === 'guest' && inRoom() && lobbySeed != null ? { map: lobbyMap, seed: lobbySeed } : { map: mapPick, seed: seeds[mapPick] }; }
-function startDemo() { const b = backdrop(), map = b.map === 'random' ? 'grass' : b.map; demoSig = map + ':' + b.seed; newGame({ mode: 'demo', seed: b.seed, map }); }
-function syncBackdrop() { if (!demo) return; const b = backdrop(); if ((b.map === 'random' ? 'grass' : b.map) + ':' + b.seed !== demoSig) startDemo(); }
+function backdrop() {
+  if (role === 'guest' && inRoom() && lobbySeed != null) return { map: lobbyMap, seed: lobbySeed, n: lobbyN };
+  return { map: mapPick, seed: seeds[mapPick], n: role === 'host' && inRoom() ? teamN : 2 };
+}
+const bdSig = b => (b.map === 'random' ? 'grass' : b.map) + ':' + b.seed + (b.n === 4 ? ':4' : '');
+function startDemo() { const b = backdrop(); demoSig = bdSig(b); newGame({ mode: 'demo', seed: b.seed, map: b.map === 'random' ? 'grass' : b.map, n: b.n }); }
+function syncBackdrop() { if (demo && bdSig(backdrop()) !== demoSig) startDemo(); }
 /* "You are Red · Direct connection · 42 ms": the round trip is measured by the heartbeats and refreshed every second. */
 function sideLabel() {
   let h = '';
@@ -3553,12 +3660,18 @@ function endGame(winner, title, sub) {
   if (over) return; over = true; lost = null; netWait('');
   if (demo) { setTimeout(() => { if (demo) startDemo(); }, 4000); return; }
   reveal = true; updateFog(); placing = null; cmdMode = null;
-  const won = winner === me, P = W.players, t = W.tick / Sim.TPS;
+  const won = winner >= 0 && winner === myTeam(), P = W.players, t = W.tick / Sim.TPS;
   $('endT').textContent = title || (won ? 'Victory' : 'Defeat');
-  $('endS').textContent = sub || (won ? 'The enemy Town Center has fallen.' : 'Your Town Center has fallen.');
+  $('endS').textContent = sub || (teamGame() ? (won ? 'Both enemy Town Centers have fallen.' : 'Both of your Town Centers have fallen.') : won ? 'The enemy Town Center has fallen.' : 'Your Town Center has fallen.');
   $('endK').textContent = Sim.MAPN[W.map] + ' · over after ' + Math.floor(t / 60) + ' min ' + Math.floor(t % 60) + ' s';
   const row = (n, a, b) => '<tr><th>' + n + '</th><td>' + a + '</td><td>' + b + '</td></tr>';
-  $('endStats').innerHTML = '<tr><th></th><th style="color:' + COL[me].l + '">You</th><th style="color:' + COL[1 - me].l + '">Opponent</th></tr>' + row('Units killed', P[me].kills, P[1 - me].kills) + row('Units lost', P[me].lost, P[1 - me].lost) + row('Buildings destroyed', P[me].razed, P[1 - me].razed);
+  if (teamGame()) {
+    // you, your ally, then the two on the other side
+    const ord = [me, allyOf(me)]; for (let q = 0; q < W.n; q++) if (ord.indexOf(q) < 0) ord.push(q);
+    const head = ord.map(q => '<th style="color:' + COL[q].l + '">' + esc(q === me ? 'You' : who(q)) + '</th>').join('');
+    const r2 = (nm, f) => '<tr><th>' + nm + '</th>' + ord.map(q => '<td>' + f(P[q]) + '</td>').join('') + '</tr>';
+    $('endStats').innerHTML = '<tr><th></th>' + head + '</tr>' + r2('Units killed', x => x.kills) + r2('Units lost', x => x.lost) + r2('Buildings destroyed', x => x.razed);
+  } else $('endStats').innerHTML = '<tr><th></th><th style="color:' + COL[me].l + '">You</th><th style="color:' + COL[1 - me].l + '">Opponent</th></tr>' + row('Units killed', P[me].kills, P[1 - me].kills) + row('Units lost', P[me].lost, P[1 - me].lost) + row('Buildings destroyed', P[me].razed, P[1 - me].razed);
   $('end').hidden = false; sfx(won ? 'win' : 'lose'); endRematchUI();
 }
 function issue(c) { if (demo || over) return; if (mode === 'guest') { if (net && net.ready()) net.send({ t: 'cmd', c }); } else Sim.cmd(W, me, c); }
@@ -3576,7 +3689,7 @@ function onEvent(ev) {
     case 'bell': if (ev.o === me && !demo) { sfx('bell'); showMsg(ev.left ? 'Town bell! No room for ' + ev.left + ' villager' + (ev.left > 1 ? 's' : '') + ': build more houses' : 'Town bell! Villagers are taking shelter', ev.left ? 'bad' : 'ok'); hudSig = ''; cmdSig = ''; } break;
     case 'clear': if (ev.o === me && !demo) { sfx('clear'); showMsg('All clear. Back to work', 'ok'); hudSig = ''; cmdSig = ''; } break;
     case 'tech': if (ev.o === me && !demo) { sfx('done'); showMsg(Sim.TECH[ev.t].n + ' researched', 'ok'); hudSig = ''; cmdSig = ''; } break;
-    case 'age': if (!demo) { if (ev.o === me) { sfx('age'); showMsg('You have reached the Castle Age', 'ok'); } else showMsg('The enemy has reached the Castle Age', 'bad'); hudSig = ''; cmdSig = ''; } break;
+    case 'age': if (!demo) { if (ev.o === me) { sfx('age'); showMsg('You have reached the Castle Age', 'ok'); } else if (friend(ev.o)) showMsg(who(ev.o) + ' has reached the Castle Age', 'ok'); else showMsg((teamGame() ? who(ev.o) : 'The enemy') + ' has reached the Castle Age', 'bad'); hudSig = ''; cmdSig = ''; } break;
     case 'conv': if (!demo && (ev.o === me || ev.from === me)) { sfx('conv'); const nm = W.players[ev.o].st.u[ev.k].n; showMsg(ev.o === me ? 'Your monk converted an enemy ' + nm : 'Your ' + nm + ' was converted by an enemy monk', ev.o === me ? 'ok' : 'bad'); if (ev.from === me && selSet.has(ev.id)) setSel(sel.filter(i => i !== ev.id), true); } break;
     case 'alert': if (ev.o === me && !demo) { lastAlert = { x: ev.x, y: ev.y }; pings.push({ x: ev.x, y: ev.y, t: 0 }); if (!onScreen(ev.x, ev.y)) { showMsg('You are under attack. Press Space to look.', 'bad'); sfx('horn'); } } break;
   }
@@ -3588,6 +3701,7 @@ function stepSim() {
   if (W.tick % 5 === 0) updateFog();
   // A snapshot every tick on a local link and every other tick over the internet; always on the tick the game ends, since the host stops stepping then.
   if (mode === 'host' && (W.tick % snapEvery === 0 || W.winner >= 0)) { if (net && net.ready()) { const s = Sim.snapshot(W); s.t = 'snap'; s.ev = netEv; s.tc = netTc; net.send(s); } netEv = []; netTc = []; }
+  if (!demo && W.n > 2) fallNews();   // here too, so a host tab in the background still says so
   if (W.winner >= 0) endGame(W.winner);
 }
 /* The guest plays snapshots back on the host's own clock, a little behind it (see NET.playback), so uneven arrival doesn't make units stutter. */
@@ -3657,11 +3771,11 @@ function smart(px, py, alt) {
   if (!us.length) { let any = false; for (const b of es) if (BD[b.k].train) { issue({ c: 'rally', b: b.id, x: wx | 0, y: wy | 0 }); any = true; } if (any) { mark(wx, wy, 0xffffff); sfx('ack'); } return; }
   const ids = us.map(e => e.id), vids = us.filter(e => e.k === 'vil').map(e => e.id), mids = us.filter(e => e.k !== 'vil').map(e => e.id);
   const t = pickAt(px, py); sfx('ack');
-  if (t && t.o !== me) { issue({ c: 'attack', ids, t: t.id }); mark(t.x, t.y, 0xff5a4a); return; }
+  if (t && foe(t.o)) { issue({ c: 'attack', ids, t: t.id }); mark(t.x, t.y, 0xff5a4a); return; }
   const kids = us.filter(e => e.k === 'monk').map(e => e.id);
   if (t && t.u && kids.length && t.hp < maxHp(t)) { issue({ c: 'heal', ids: kids, t: t.id }); const rest = ids.filter(i => kids.indexOf(i) < 0); if (rest.length) issue({ c: 'move', ids: rest, x: wx | 0, y: wy | 0 }); mark(t.x, t.y, 0x8fe0a8); return; }
   if (t && !t.u && vids.length && alt && t.o === me && t.done && Sim.GAR[t.k]) { issue({ c: 'garrison', ids: vids, b: t.id }); mark(t.x, t.y, 0xf2c94c); return; }
-  if (t && !t.u && vids.length) {
+  if (t && !t.u && vids.length && t.o === me) {
     if (!t.done || t.hp < BD[t.k].hp) issue({ c: 'assist', ids: vids, b: t.id });
     else if (t.k === 'farm') issue({ c: 'gather', ids: vids, b: t.id });
     else if (BD[t.k].drop) issue({ c: 'ret', ids: vids });
@@ -3706,11 +3820,13 @@ function slots() {
   const S = []; if (!W || demo || over) return S; const es = selEnts(); if (!es.length || es[0].o !== me) return S;
   const us = es.filter(e => e.u), P = W.players[me];
   if (us.length) {
-    if (us.every(e => e.k === 'vil')) BUILDS.forEach((k, i) => S[i] = { t: 'build', k, name: 'Build ' + BD[k].n, cost: BD[k].cost, desc: DESC[k], ic: 'ic-' + k + '-' + me, why: BD[k].age && P.age < BD[k].age ? 'Requires the Castle Age' : '' });
+    if (P.out) { if (us.some(e => e.k !== 'monk' && e.k !== 'vil')) S[0] = { t: 'amove', k: '', name: 'Attack-move', desc: 'Then click the ground: the units go there and fight anything on the way.', ic: 'ic-amove' }; }
+    else if (us.every(e => e.k === 'vil')) BUILDS.forEach((k, i) => S[i] = { t: 'build', k, name: 'Build ' + BD[k].n, cost: BD[k].cost, desc: DESC[k], ic: 'ic-' + k + '-' + me, why: BD[k].age && P.age < BD[k].age ? 'Requires the Castle Age' : '' });
     else if (us.some(e => e.k !== 'monk')) S[0] = { t: 'amove', k: '', name: 'Attack-move', desc: 'Then click the ground: the units go there and fight anything on the way.', ic: 'ic-amove' };
     S[11] = { t: 'stop', k: '', name: 'Stop', desc: 'Drop the current order.', ic: 'ic-stop' };
   } else {
     const b = es[0];
+    if (P.out) return S;
     if (b.done) (BD[b.k].train || []).forEach((u, i) => { const d = P.st.u[u]; S[i] = { t: 'train', k: u, name: 'Train ' + d.n, cost: UD[u].cost, desc: DESC[u], ic: icOf(u, me) }; });
     if (b.done && b.k === 'tc') {
       if (!P.age) S[1] = techSlot(b, 'castle');
@@ -3820,9 +3936,9 @@ function barHTML(f, cls) { return '<div class="bar ' + (cls || (f > .6 ? '' : f 
 const qTime = k => Sim.TECH[k] ? Sim.TECH[k].time : UD[k].time, qName = k => Sim.TECH[k] ? Sim.TECH[k].n : W.players[me].st.u[k].n;
 function infoHTML() {
   const es = selEnts();
-  if (!es.length) return '<div class="hint"><b>Destroy the enemy Town Center to win.</b><br>Select your villagers to gather and build. Train soldiers at the Barracks, Archery Range and Stable, and upgrade them at the Blacksmith. Advance to the Castle Age for Monks and stronger troops. Hold the right mouse button and drag to look around.</div>';
+  if (!es.length) return '<div class="hint"><b>' + (teamGame() ? (W.players[me].out ? 'Your Town Center has fallen: your army fights on. Destroy both enemy Town Centers to win.' : 'Destroy both enemy Town Centers to win. Your ally is ' + esc(who(allyOf(me))) + '.') : 'Destroy the enemy Town Center to win.') + '</b><br>Select your villagers to gather and build. Train soldiers at the Barracks, Archery Range and Stable, and upgrade them at the Blacksmith. Advance to the Castle Age for Monks and stronger troops. Hold the right mouse button and drag to look around.</div>';
   if (es.length === 1) {
-    const e = es[0], own = e.o === me, mx = maxHp(e); let h = '<div class="port ' + (e.u ? icOf(e.k, e.o) : 'ic-' + e.k + '-' + e.o) + '"></div><div class="meta"><h3>' + esc(nameOf(e)) + '<small style="color:' + COL[e.o].l + '">' + (own ? 'Yours' : 'Enemy') + '</small></h3>' + barHTML(e.hp / mx) + '<div class="stat"><b>' + Math.max(0, Math.ceil(e.hp)) + '</b> / ' + mx + ' health</div>';
+    const e = es[0], own = e.o === me, mx = maxHp(e); let h = '<div class="port ' + (e.u ? icOf(e.k, e.o) : 'ic-' + e.k + '-' + e.o) + '"></div><div class="meta"><h3>' + esc(nameOf(e)) + '<small style="color:' + COL[e.o].l + '">' + (own ? 'Yours' : friend(e.o) ? 'Ally' + (teamGame() ? ' · ' + esc(who(e.o)) : '') : teamGame() ? 'Enemy · ' + esc(who(e.o)) : 'Enemy') + '</small></h3>' + barHTML(e.hp / mx) + '<div class="stat"><b>' + Math.max(0, Math.ceil(e.hp)) + '</b> / ' + mx + ' health</div>';
     if (e.u) {
       const d = Sim.ust(W, e);
       if (e.k === 'monk') h += '<div class="faith">' + barHTML((e.faith == null ? 100 : e.faith) / 100, 'prog') + '</div><div class="stat">Faith <b>' + Math.floor(e.faith == null ? 100 : e.faith) + '</b> / 100' + ((e.faith == null ? 100 : e.faith) >= 100 ? ' · ready to convert' : ' · recovering') + '</div>';
@@ -3842,12 +3958,26 @@ function infoHTML() {
   let h = '<div class="multi">'; for (const e of es.slice(0, 30)) h += '<button class="mi ' + (e.u ? icOf(e.k, e.o) : 'ic-' + e.k + '-' + e.o) + '" data-pick="' + e.id + '" title="' + esc(nameOf(e)) + '"><i><u style="width:' + Math.round(Math.max(0, e.hp / maxHp(e)) * 100) + '%"></u></i></button>';
   return h + '</div>';
 }
+/* Team games: say when a Town Center falls, yours or anyone else's, once. */
+let outSeen = 0;
+function fallNews() {
+  if (!teamGame() || over) return;
+  for (let q = 0; q < W.n; q++) {
+    const P = W.players[q]; if (!P.out || (outSeen & 1 << q)) continue; outSeen |= 1 << q;
+    if (P.gone) continue;
+    const a = allyOf(q), aUp = a >= 0 && !W.players[a].out;
+    if (q === me) { showMsg('Your Town Center has fallen. Your army fights on' + (aUp ? ', and your resources now go to ' + who(a) : '') + '.', 'bad'); sfx('lose'); hudSig = ''; cmdSig = ''; setSel([], true); }
+    else if (friend(q)) showMsg(who(q) + '\'s Town Center has fallen. Their resources now go to you.', 'bad');
+    else showMsg(who(q) + '\'s Town Center has fallen.', 'ok');
+  }
+}
 function updateHud(force) {
   if (!W || demo) return;
   const now = performance.now(); if (!force && now - hudT < 200) return; hudT = now;
   const gone = id => { const e = W.ents.get(id); return !e || (e.u && e.gar); };
   if (sel.some(gone)) { sel = sel.filter(id => !gone(id)); selSet = new Set(sel); }
   const P = W.players[me];
+  fallNews();
   for (let i = 0; i < 3; i++) $('r' + i).textContent = P.res[i] | 0;
   $('rp').textContent = P.pop + '/' + Math.min(P.cap, Sim.MAXPOP); $('rwp').classList.toggle('low', P.pop >= Math.min(P.cap, Sim.MAXPOP));
   $('age').textContent = Sim.AGES[P.age || 0];
@@ -3867,7 +3997,7 @@ function updateHud(force) {
 /* Portraits are rendered the first time something on screen needs them. */
 const madeIc = new Set(); let icSheet = null;
 function ensureIcons(html) {
-  const re = /ic-([a-z]+?)(U?)-([01])\b/g; let m;
+  const re = /ic-([a-z]+?)(U?)-([0-3])\b/g; let m;
   while ((m = re.exec(html))) {
     const cls = m[0]; if (madeIc.has(cls)) continue; madeIc.add(cls);
     const k = m[1], o = +m[3], url = UD[k] ? R.icon('u', k, o, 96, m[2] && UPG[k] ? 1 << Sim.TECH[UPG[k]].i : 0) : BD[k] ? R.icon('b', k, o) : null;
@@ -3943,7 +4073,7 @@ cv.addEventListener('mousedown', e => {
   if (right) { if (placing || cmdMode) { placing = null; cmdMode = null; cmdSig = ''; updateHud(true); } else rdown = { x: e.clientX, y: e.clientY, vx: R.view.x, vz: R.view.z, moved: false, btn: e.button }; return; }
   if (e.button !== 0) return;
   if (placing) { tryPlace(e.shiftKey); updateHud(true); return; }
-  if (cmdMode === 'amove') { const ids = selEnts().filter(u => u.u && u.o === me).map(u => u.id), t = pickAt(mouse.x, mouse.y); if (t && t.o !== me) issue({ c: 'attack', ids, t: t.id }); else issue({ c: 'amove', ids, x: mouse.wx | 0, y: mouse.wy | 0 }); mark(mouse.wx, mouse.wy, 0xff5a4a); sfx('ack'); cmdMode = null; cmdSig = ''; updateHud(true); return; }
+  if (cmdMode === 'amove') { const ids = selEnts().filter(u => u.u && u.o === me).map(u => u.id), t = pickAt(mouse.x, mouse.y); if (t && foe(t.o)) issue({ c: 'attack', ids, t: t.id }); else issue({ c: 'amove', ids, x: mouse.wx | 0, y: mouse.wy | 0 }); mark(mouse.wx, mouse.wy, 0xff5a4a); sfx('ack'); cmdMode = null; cmdSig = ''; updateHud(true); return; }
   mouse.down = true; mouse.sx = e.clientX; mouse.sy = e.clientY; mouse.drag = false;
 });
 window.addEventListener('mousemove', e => {
@@ -4033,21 +4163,21 @@ function showMaps() { document.querySelectorAll('[data-map]').forEach(b => { b.c
 const newSeed = () => (Math.random() * 1e9) | 0;
 const seeds = { random: newSeed() }; for (const m of Sim.MAPS) seeds[m] = newSeed();
 const layouts = new Map();
-function layout(seed, map) {
-  const k = map + ':' + seed; let g = layouts.get(k);
-  if (!g) { g = Sim.genMap(seed, map); layouts.set(k, g); if (layouts.size > 16) layouts.delete(layouts.keys().next().value); }
+function layout(seed, map, n) {
+  const k = map + ':' + seed + ':' + (n || 2); let g = layouts.get(k);
+  if (!g) { g = Sim.genMap(seed, map, n); layouts.set(k, g); if (layouts.size > 16) layouts.delete(layouts.keys().next().value); }
   return g;
 }
 const pvSmall = document.createElement('canvas'); pvSmall.width = MW; pvSmall.height = MH;
 const pvSCtx = pvSmall.getContext('2d'), pvImg = pvSCtx.createImageData(MW, MH);
 /* The picture is the minimap's diamond, from the generated tiles and the minimap's colours, with each town marked in its colour.
    Random has its own picture: a quarter of each map and a question mark, since its land is a surprise. */
-function drawPreview(cv, map, seed) {
+function drawPreview(cv, map, seed, n) {
   let tiles, bases = null;
   if (map === 'random') {
     const q = Sim.MAPS.map((m, i) => layout(1000 + i * 77, m).tiles); tiles = new Uint8Array(N);
     for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) tiles[y * MW + x] = q[(x >= MW / 2 ? 1 : 0) + (y >= MH / 2 ? 2 : 0)][y * MW + x];
-  } else { const g = layout(seed, map); tiles = g.tiles; bases = g.bases; }
+  } else { const g = layout(seed, map, n); tiles = g.tiles; bases = g.bases; }
   const d = pvImg.data;
   for (let i = 0; i < N; i++) { const cl = MMC[tiles[i]], f = map === 'random' ? .6 : 1, j = i * 4; d[j] = cl[0] * f; d[j + 1] = cl[1] * f; d[j + 2] = cl[2] * f; d[j + 3] = 255; }
   pvSCtx.putImageData(pvImg, 0, 0);
@@ -4058,7 +4188,7 @@ function drawPreview(cv, map, seed) {
   c.setTransform(1, 0, 0, 1, 0, 0);
   if (map === 'random') { c.font = '700 ' + Math.round(h * .62) + 'px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineWidth = h * .06; c.strokeStyle = '#0b0a08'; c.fillStyle = '#f3e3b5'; c.strokeText('?', w / 2, h * .54); c.fillText('?', w / 2, h * .54); }
 }
-function drawPreviews() { document.querySelectorAll('[data-map]').forEach(b => drawPreview(b.querySelector('canvas'), b.dataset.map, seeds[b.dataset.map])); }
+function drawPreviews() { document.querySelectorAll('[data-map]').forEach(b => drawPreview(b.querySelector('canvas'), b.dataset.map, seeds[b.dataset.map], b.closest('#lobMaps') ? teamN : 2)); }
 drawPreviews();
 document.querySelectorAll('[data-map]').forEach(b => b.addEventListener('click', () => {
   mapPick = b.dataset.map; try { localStorage.setItem('emberhold.map', mapPick); } catch (e) { } showMaps(); sfx('sel'); syncBackdrop();
@@ -4101,7 +4231,11 @@ function renderLobby() {
   $('lobH').textContent = lan ? 'Game on this network' : 'Online room';
   if (lan) codeBox(null);
   let h = '';
-  for (let o = 0; o < 2; o++) {
+  const n = host ? teamN : lobbyN, df = host ? teamDiff : lobbyDiff;
+  for (let o = 0; o < n; o++) {
+    if (n === 4 && o === 0) h += '<li class="tm">Your team</li>';
+    if (n === 4 && o === 2) h += '<li class="tm">Against you</li>';
+    if (o >= 2) { h += '<li class="seat cpu">' + sw(o) + '<b>Computer</b><small>' + COL[o].n + ' · ' + DIFFN[df] + '</small></li>'; continue; }
     if (o !== mine && !peerIn) { h += '<li class="seat wait">' + sw(o) + (host ? (lan ? 'Waiting for the second player…' : 'Waiting for your friend to join…') : 'Waiting…') + '</li>'; continue; }
     const tags = [COL[o].n]; if (o === 0) tags.push('host'); if (o === mine) tags.push('you');
     const rt = o !== mine ? rttText() : '';
@@ -4109,20 +4243,29 @@ function renderLobby() {
   }
   if (h !== seatsSig) { seatsSig = h; $('seats').innerHTML = h; }
   $('lobMaps').hidden = !host; $('lobMapG').hidden = host;
+  $('lobTeam').hidden = !host; $('lobTeamG').hidden = host; $('lobDiff').hidden = !host || teamN !== 4;
+  if (host) document.querySelectorAll('[data-team]').forEach(b => { const on = +b.dataset.team === teamN; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+  if (host) document.querySelectorAll('[data-tdiff]').forEach(b => { const on = b.dataset.tdiff === teamDiff; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+  if (!host) $('lobTeamG').textContent = (lobbyN === 4 ? 'Both of you against two computers (' + DIFFN[lobbyDiff] + ')' : 'Against each other') + ', picked by the host';
   if (!host) {
     $('lobMapGT').textContent = (lobbyMap === 'random' ? 'Random' : Sim.MAPN[lobbyMap] || 'Random') + ', picked by the host';
-    const sig = lobbyMap + ':' + lobbySeed; if (sig !== pvGSig) { pvGSig = sig; drawPreview($('lobMapG').querySelector('canvas'), lobbyMap, lobbySeed != null ? lobbySeed : 0); }
+    const sig = lobbyMap + ':' + lobbySeed + ':' + lobbyN; if (sig !== pvGSig) { pvGSig = sig; drawPreview($('lobMapG').querySelector('canvas'), lobbyMap, lobbySeed != null ? lobbySeed : 0, lobbyN); }
   }
   $('bStart').parentElement.hidden = !host; $('bStart').disabled = !peerIn;
   $('bStartS').textContent = peerIn ? 'Everyone is here' : lan ? 'Waiting for the second player' : 'Waiting for your friend to join';
 }
+/* Host: the game type, one against the other or both together against two computers. */
+const DIFFN = { easy: 'Easy', normal: 'Standard', hard: 'Hard' };
+document.querySelectorAll('[data-team]').forEach(b => b.addEventListener('click', () => { teamN = +b.dataset.team === 4 ? 4 : 2; sfx('sel'); lobbyChanged(); }));
+document.querySelectorAll('[data-tdiff]').forEach(b => b.addEventListener('click', () => { teamDiff = DIFFN[b.dataset.tdiff] ? b.dataset.tdiff : 'normal'; sfx('sel'); lobbyChanged(); }));
+function lobbyChanged() { drawPreviews(); renderLobby(); syncBackdrop(); if (role === 'host' && net && peerIn && inLobby()) net.send(lobbyMsg()); }
 /* Into the room's lobby, from the menu or from the end of a game; the menu's backdrop comes back. */
 function toLobby(note) { if (!demo) startDemo(); wantRematch = [false, false]; lobText(note || ''); showMenu('mLobby'); seatsSig = ''; renderLobby(); chatShow(); }
-const lobbyMsg = () => ({ t: 'lobby', v: VER, map: mapPick, seed: seeds[mapPick], names });
+const lobbyMsg = () => ({ t: 'lobby', v: VER, map: mapPick, seed: seeds[mapPick], n: teamN, diff: teamDiff, names });
 function startMatch() {
   if (role !== 'host' || !net || !peerIn || !net.ready()) return;
   const seed = seeds[mapPick];   // the layout the room has been looking at
-  net.send({ t: 'start', v: VER, seed, map: mapPick, names }); newGame({ mode: 'host', seed, map: mapPick }); setLink();
+  net.send({ t: 'start', v: VER, seed, map: mapPick, n: teamN, diff: teamDiff, names }); newGame({ mode: 'host', seed, map: mapPick, n: teamN, diff: teamDiff }); setLink();
   seeds[mapPick] = newSeed(); drawPreviews();   // fresh land for a rematch on the same map
 }
 
@@ -4176,14 +4319,22 @@ function hostHello(d) {
   if (running && !demo && over) { wantRematch[1] = 'back'; endRematchUI(); return; }   // back after the game ended: they wait in the lobby for a rematch
   lobText(esc(who(1)) + ' joined the room.'); renderLobby();
 }
-function resumeHost() { net.send({ t: 'resume', v: VER, seed: W.seed, map: W.map, tiles: tilesStr(), names }); lost = null; netWait(''); showMsg(who(1) + ' is back', 'ok'); sfx('done'); setLink(); }
+function resumeHost() { net.send({ t: 'resume', v: VER, seed: W.seed, map: W.map, n: W.n, tiles: tilesStr(), names }); lost = null; netWait(''); showMsg(who(1) + ' is back', 'ok'); sfx('done'); setLink(); }
+const handed = () => teamGame() && !!W.players[1].gone;   // the friend's side already belongs to the host: nothing to wait for
 function hostDrop() {
+  if (handed()) { peerIn = false; return; }
   if (running && !demo && mode === 'host' && !over) { if (!lost) { lost = { why: 'drop', at: performance.now() }; sfx('err'); } else lost.why = 'drop'; return; }   // in a match: wait up to 90 s for a rejoin
   if (peerIn) friendGone(who(1) + ' disconnected.');
 }
+/* Host, team game: the friend is gone for good, so their army and town become the host's and the game goes on. */
+function takeOver(why) { Sim.handOver(W, 1, 0); peerIn = false; lost = null; netWait(''); showMsg(why + ' Their army and town are yours now.', 'bad'); sfx('err'); hudSig = ''; cmdSig = ''; }
+function friendLeft(why) {
+  if (teamGame()) { takeOver(why); return; }
+  peerIn = false; names[1] = ''; endGame(myTeam(), 'Victory', why);
+}
 function hostBye() {
   if (!peerIn) return;
-  if (running && !demo && mode === 'host' && !over) { peerIn = false; names[1] = ''; endGame(me, 'Victory', 'Your friend left the game.'); return; }
+  if (running && !demo && mode === 'host' && !over) { friendLeft(teamGame() ? who(1) + ' left the game.' : 'Your friend left the game.'); return; }
   friendGone(who(1) + ' left the room.');
 }
 /* Host: the friend's seat is free again. The room stays open, so they can come back with the same code. */
@@ -4202,11 +4353,11 @@ function guestMsg(d) {
     case 'start':
       if (d.v !== VER) { versionFail(d.v); break; }
       peerIn = true; if (Array.isArray(d.names)) names = d.names.map(cleanName);
-      newGame({ mode: 'guest', seed: d.seed, map: d.map }); setLink(); break;
+      newGame({ mode: 'guest', seed: d.seed, map: d.map, n: d.n }); setLink(); break;
     case 'resume': // also reaches a guest who reloaded the page and typed the same code again
       if (d.v !== VER) { versionFail(d.v); break; }
       peerIn = true; if (Array.isArray(d.names)) names = d.names.map(cleanName);
-      if (mode !== 'guest' || !W || over || W.seed !== d.seed || W.map !== d.map) newGame({ mode: 'guest', seed: d.seed, map: d.map });
+      if (mode !== 'guest' || !W || over || W.seed !== d.seed || W.map !== d.map || W.n !== (d.n === 4 ? 4 : 2)) newGame({ mode: 'guest', seed: d.seed, map: d.map, n: d.n });
       for (let i = 0; i < N; i++) { const v = +d.tiles[i]; if (W.tiles[i] !== v) { W.tiles[i] = v; R.tile(i, v); } }
       snapQ = []; play.reset(); lastK = -1; lost = null; netWait(''); showMsg('Reconnected', 'ok'); setLink(); break;
     case 'snap': onSnap(d); break;
@@ -4218,7 +4369,7 @@ function guestMsg(d) {
   }
 }
 function guestLobby(d) {
-  const first = !peerIn; peerIn = true; lobbyMap = d.map || 'random'; lobbySeed = Number.isInteger(d.seed) ? d.seed : null; if (Array.isArray(d.names)) names = d.names.map(cleanName);
+  const first = !peerIn; peerIn = true; lobbyMap = d.map || 'random'; lobbySeed = Number.isInteger(d.seed) ? d.seed : null; lobbyN = d.n === 4 ? 4 : 2; lobbyDiff = DIFFN[d.diff] ? d.diff : 'normal'; if (Array.isArray(d.names)) names = d.names.map(cleanName);
   if (running && !demo && !over) { toLobby('The host ended the last game while you were away.'); return; }
   if (inLobby()) { renderLobby(); syncBackdrop(); return; }   // the host picked another map
   toLobby(running && !demo && over ? 'The host started a rematch. Waiting for them to press Start.' : 'You joined the room. Waiting for the host to start the match.');
@@ -4234,11 +4385,11 @@ function guestBye() {
   const lan = net && net.kind === 'lan', inGame = running && !demo && !over && mode === 'guest', ended = running && !demo && over;
   peerIn = false;
   if (lan) {   // the LAN server makes this browser the host next
-    if (inGame) endGame(me, 'Victory', 'The other player left the game.'); else if (ended) endRematchUI(); else lobText('The host left.');
+    if (inGame) { if (teamGame()) endGame(-1, 'Game over', 'The host left the game.'); else endGame(myTeam(), 'Victory', 'The other player left the game.'); } else if (ended) endRematchUI(); else lobText('The host left.');
     return;
   }
   closeNet();
-  if (inGame) { endGame(me, 'Victory', 'The host left the game.'); return; }
+  if (inGame) { if (teamGame()) endGame(-1, 'Game over', 'The host left the game.'); else endGame(myTeam(), 'Victory', 'The host left the game.'); return; }
   if (ended) { endRematchUI('The host left.'); return; }
   showMenu('mOnline'); onText('The host left the room.');
 }
@@ -4331,7 +4482,7 @@ $('joinF').addEventListener('submit', e => {
 $('joinCode').addEventListener('input', e => { const v = NET.cleanCode(e.target.value); if (v !== e.target.value) e.target.value = v; });
 $('bStart').addEventListener('click', () => { initAudio(); startMatch(); });
 $('bLobBack').addEventListener('click', () => { const lan = net && net.kind === 'lan'; toMenu(lan ? 'mMain' : 'mOnline'); clearChat(); if (!lan) onText(''); });
-$('bNetEnd').addEventListener('click', () => { if (running && !over) { peerIn = false; endGame(me, 'Victory', 'You ended the game while your friend was away.'); } });
+$('bNetEnd').addEventListener('click', () => { if (running && !over) { if (teamGame()) takeOver('You took over while ' + who(1) + ' was away.'); else { peerIn = false; endGame(myTeam(), 'Victory', 'You ended the game while your friend was away.'); } } });
 
 /* ---- on this network: the LAN server relays between two browsers ---- */
 $('bLan').addEventListener('click', () => {
@@ -4358,7 +4509,7 @@ function lanRole(r, urls) {
 function lanPeer(on) {
   if (role === 'host') {
     if (on) { if (inLobby()) lobText('The second player is connecting…'); return; }   // their hello follows
-    if (running && !demo && mode === 'host' && !over) { peerIn = false; names[1] = ''; showMsg('The other player left the game', 'bad'); endGame(me, 'Victory', 'The other player left the game.'); return; }
+    if (running && !demo && mode === 'host' && !over) { if (teamGame()) { takeOver(who(1) + ' left the game.'); return; } peerIn = false; names[1] = ''; showMsg('The other player left the game', 'bad'); endGame(me, 'Victory', 'The other player left the game.'); return; }
     if (peerIn) friendGone(who(1) + ' left.');
     return;
   }
@@ -4374,14 +4525,14 @@ function lanDrop() {   // the LAN server itself is gone
 
 /* Online links: the host pauses and the guest waits while the other side is silent; a real drop is rejoined; after 90 s it's over. */
 function netCheck(now) {
-  if (!running || demo || over || !net || net.kind !== 'p2p' || (mode !== 'host' && mode !== 'guest')) return;
+  if (!running || demo || over || !net || net.kind !== 'p2p' || (mode !== 'host' && mode !== 'guest') || (mode === 'host' && handed())) return;
   if (!lost && net.ready() && net.quiet() > 4000) { lost = { why: 'quiet', at: now }; if (mode === 'host') sfx('err'); }
   if (lost && lost.why === 'quiet') { if (!net.ready()) lost.why = 'drop'; else if (net.quiet() < 1500) { lost = null; netWait(''); return; } }
   if (!lost) return;
   const left = Math.max(0, Math.ceil(90 - (now - lost.at) / 1000));
   if (mode === 'host') {
     netWait(lost.why === 'quiet' ? 'Your friend\'s connection stalled. Waiting for it to recover… ' + left + ' s' : 'Your friend\'s connection dropped. Waiting for them to rejoin with code ' + net.code + '… ' + left + ' s', true);
-    if (left <= 0) { peerIn = false; endGame(me, 'Victory', 'Your friend did not come back.'); }   // the room stays open: if they do come back, they can ask for a rematch
+    if (left <= 0) friendLeft(teamGame() ? who(1) + ' did not come back.' : 'Your friend did not come back.');   // the room stays open: if they do come back, they can ask for a rematch
   } else {
     netWait('Connection to the host was lost. Reconnecting… ' + left + ' s', false);
     if (lost.why === 'drop' && now - retryT > 3000 && net.rejoin) { retryT = now; net.rejoin(); }
@@ -4458,7 +4609,7 @@ function boot() {
   $('boot').hidden = true; window.__booted = 1;
   requestAnimationFrame(frame);
 }
-window.__game = { get W() { return W; }, get R() { return R; }, get net() { return net; }, get mode() { return mode; }, newGame, issue, centerOn, hold: v => { simHold = !!v; }, reveal: v => { reveal = !!v; updateFog(); }, advance: n => { for (let i = 0; i < n && !over; i++) stepSim(); }, state: () => ({ mode, me, over, sel, zoom: R.view.zoom, view: { x: R.view.x, z: R.view.z }, placing, paused }),
+window.__game = { get W() { return W; }, get vis() { return vis; }, get R() { return R; }, get net() { return net; }, get mode() { return mode; }, newGame, issue, centerOn, hold: v => { simHold = !!v; }, reveal: v => { reveal = !!v; updateFog(); }, advance: n => { for (let i = 0; i < n && !over; i++) stepSim(); }, state: () => ({ mode, me, over, sel, zoom: R.view.zoom, view: { x: R.view.x, z: R.view.z }, placing, paused }),
   room: () => ({ role, peerIn, names: names.slice(), lobbyMap, lobbySeed, seeds: Object.assign({}, seeds), demoSig, wantRematch: wantRematch.slice(), version: VER, rtt: net && net.rtt ? net.rtt() : null, snapEvery, snaps: snapN, playDelay: Math.round(play.delay), chat: chatLines.map(l => l.el.textContent), pings: mapPings.map(p => ({ o: p.o, x: p.x, y: p.y })) }) };
 setTimeout(boot, 30);
 })();

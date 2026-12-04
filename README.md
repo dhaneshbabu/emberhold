@@ -17,6 +17,8 @@ It runs in any recent desktop browser. Nothing to install, no account needed. A 
 
 **Against a friend over the internet:** both open the link above, type a name if you like, and choose *Online with a room code*. One of you clicks *Host a game* and reads out the 4-letter code. The other types it in and lands in the room. The host sees who joined, picks the map and presses *Start*. When the game ends, *Rematch* takes you both back to the room for another round.
 
+**Together against the computer:** in the room the host can switch the game from *Against each other* to *Both of you against two computers*, and pick how hard the computers play (Standard is a good start). Four towns share the map: you and your friend (Blue and Red) hold two neighbouring corners and see everything the other sees, against Green and Yellow in the other two. On River the water runs between the two teams. Each computer goes after the nearest enemy town. When a Town Center falls, that player's army fights on and their towers keep shooting, but they can't build or train any more, and whatever they have or still gather goes to their ally. A team loses as soon as both its Town Centers are down. If your friend leaves, or doesn't come back within 90 seconds, their army and town become yours.
+
 During a game, press Enter to chat, and Option-click (Alt-click on Windows) the map or the minimap to ping a spot for your friend.
 
 The two browsers talk to each other directly once the code has introduced them. When a network won't allow that, traffic goes through a free relay instead, and the label at the top shows *Relayed (may lag)*. Next to it is the round trip to your friend in milliseconds. If a connection drops, the game pauses for up to 90 seconds while it reconnects. A friend who closed the tab can open the page again and type the same code to get back into the same match.
@@ -73,6 +75,7 @@ node tests/batch2.cjs       # research, Castle Age, upgrades, monks, snapshots, 
 node tests/ai-timing.cjs    # when the AI launches its first attack on each difficulty
 node tests/ai-behaviour.cjs hard 4 28   # what the AI does over long games: age, research, monks, raids, bells
 node tests/playback.cjs     # the guest's adaptive snapshot delay on made-up local, internet, bursty and stalled links
+node tests/teams.cjs        # team games: four-town maps, allies, the defeat rules, handing a side over, games between computer teams
 ```
 
 The browser tests drive headless Chrome with Playwright, using SwiftShader for WebGL. They expect `three@0.160.0`, `peerjs@1.5.5` and `peer@1.0.2` installed from npm, and the paths at the top of `tools/pw.mjs` point to them:
@@ -81,6 +84,7 @@ The browser tests drive headless Chrome with Playwright, using SwiftShader for W
 node tools/pw.mjs tests/smoke.mjs   # loads the page and plays a few minutes
 node tools/pw.mjs tests/previews.mjs # map pictures on every map button; the menu backdrop follows the pick
 node tests/online.mjs               # tabs against a local PeerServer: lobby and its shared map layout, host speed, round trip, chat, pings, orders, full room, stall, drop and rejoin, rematch
+node tests/coop.mjs                 # two tabs together against two computers: room, shared layout, shared vision, a fallen Town Center, a friend who leaves
 node tests/version.mjs              # old, out-of-date and current pages meeting each other
 node tests/lan.mjs                  # two tabs through the LAN server: lobby, orders, chat, rematch
 ```

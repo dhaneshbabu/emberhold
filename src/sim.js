@@ -89,7 +89,8 @@ const MAPS = ['grass', 'forest', 'lakes', 'river'], MAPN = { grass: 'Grassland',
 function mapStyle(seed, style) { return MAPS.indexOf(style) >= 0 ? style : MAPS[(rng32(seed ^ 0x51ed27)() * MAPS.length) | 0]; }
 /* Every map is drawn with the towns in the top-left and bottom-right corners and is point-symmetric, so both sides get the same land.
    Then it may be mirrored left to right and the towns swapped, which puts each player in any of the four corners. */
-function genMap(seed, style) {
+function genMap(seed, style, n) {
+  if (n === 4) return genMap4(seed, style);
   style = mapStyle(seed, style);
   let t = null; for (let i = 0; i < 60 && !t; i++) t = tryGen(seed + i * 7919, style);
   if (!t) t = new Uint8Array(N);
@@ -98,11 +99,31 @@ function genMap(seed, style) {
   const A = flip ? [MW - 11, 8] : [8, 8], B = flip ? [8, MH - 11] : [MW - 11, MH - 11];
   return { tiles: t, bases: c & 1 ? [B, A] : [A, B], style };
 }
-function tryGen(seed, style) {
+/* Four towns: the map is drawn for the top-left town and mirrored left to right and top to bottom, so all four get the same land.
+   Allies hold neighbouring corners: players 0 and 1 along one side, 2 and 3 along the other. On River the water runs between the teams.
+   The map may be turned a quarter (the teams face each other left and right instead of top and bottom) and the corners shuffled. */
+function genMap4(seed, style) {
+  style = mapStyle(seed, style);
+  let t = null; for (let i = 0; i < 60 && !t; i++) t = tryGen(seed + i * 7919, style, true);
+  if (!t) t = new Uint8Array(N);
+  const c = (rng32(seed ^ 0x3c6ef372)() * 8) | 0;
+  if (c & 1) { const f = new Uint8Array(N); for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) f[y * MW + x] = t[x * MW + y]; t = f; }
+  const lo = 8, hi = MW - 11, corner = (a, b) => c & 1 ? [b, a] : [a, b];   // a runs along the shared side, b picks the side
+  let A = [corner(lo, lo), corner(hi, lo)], B = [corner(lo, hi), corner(hi, hi)];
+  if (c & 2) [A, B] = [B, A];
+  if (c & 4) { A = [A[1], A[0]]; B = [B[1], B[0]]; }
+  return { tiles: t, bases: [A[0], A[1], B[0], B[1]], style, n: 4 };
+}
+function tryGen(seed, style, four) {
   const r = rng32(seed), t = new Uint8Array(N), BX = 9.5, BY = 9.5, CX = MW / 2 - .5, CY = MH / 2 - .5;
   let guard = false;   // when set, nothing but water may replace water
-  const dB = (x, y) => Math.min(Math.hypot(x + .5 - BX, y + .5 - BY), Math.hypot(MW - x - .5 - BX, MH - y - .5 - BY));
-  const set = (x, y, v, minD) => { x = Math.round(x); y = Math.round(y); if (x < 0 || y < 0 || x >= MW || y >= MH || dB(x, y) < minD) return; const i = y * MW + x; if (guard && v !== WATER && t[i] === WATER) return; t[i] = v; t[(MH - 1 - y) * MW + (MW - 1 - x)] = v; };
+  const dB = four ? (x, y) => Math.hypot(Math.min(x + .5, MW - x - .5) - BX, Math.min(y + .5, MH - y - .5) - BY)
+    : (x, y) => Math.min(Math.hypot(x + .5 - BX, y + .5 - BY), Math.hypot(MW - x - .5 - BX, MH - y - .5 - BY));
+  const put = (i, v) => { if (!(guard && v !== WATER && t[i] === WATER)) t[i] = v; };
+  const set = four
+    ? (x, y, v, minD) => { x = Math.round(x); y = Math.round(y); if (x < 0 || y < 0 || x >= MW || y >= MH || dB(x, y) < minD) return; const X = MW - 1 - x, Y = MH - 1 - y; put(y * MW + x, v); put(y * MW + X, v); put(Y * MW + x, v); put(Y * MW + X, v); }
+    : (x, y, v, minD) => { x = Math.round(x); y = Math.round(y); if (x < 0 || y < 0 || x >= MW || y >= MH || dB(x, y) < minD) return; const i = y * MW + x; if (guard && v !== WATER && t[i] === WATER) return; t[i] = v; t[(MH - 1 - y) * MW + (MW - 1 - x)] = v; };
+  const half = k => four ? Math.max(1, Math.round(k / 2)) : k;   // four mirrored copies instead of two: half as many features
   const blob = (cx, cy, n, v, minD, R) => { for (let i = 0; i < n; i++) { const a = r() * 6.283, d = Math.sqrt(r()) * R * (0.35 + 0.65 * r()); set(cx + Math.cos(a) * d, cy + Math.sin(a) * d, v, minD); } };
   const disc = (cx, cy, R, v, minD) => { for (let y = Math.floor(cy - R); y <= cy + R; y++) for (let x = Math.floor(cx - R); x <= cx + R; x++) if ((x + .5 - cx) ** 2 + (y + .5 - cy) ** 2 <= R * R) set(x, y, v, minD || 0); };
   const at = (a, d) => [BX - .5 + Math.cos(a) * d, BY - .5 + Math.sin(a) * d];
@@ -115,13 +136,14 @@ function tryGen(seed, style) {
     p = at(a0 + 2.1, 6.5); blob(p[0], p[1], 16, BERRY, 4.6, 1.3);
     p = at(a0 + 4.2, 7); blob(p[0], p[1], 14, GOLD, 4.8, 1.25);
     p = at(0.785 + (r() - .5), 15.5); blob(p[0], p[1], 14, GOLD, 9, 1.3);
-    if (extra !== false) { blob(24 + r() * 6, 34 + r() * 6, 16, GOLD, 14, 1.4); blob(18 + r() * 26, 18 + r() * 26, 14, BERRY, 13, 1.3); }
+    if (extra !== false && !four) { blob(24 + r() * 6, 34 + r() * 6, 16, GOLD, 14, 1.4); blob(18 + r() * 26, 18 + r() * 26, 14, BERRY, 13, 1.3); }
+    if (four) { blob(24 + r() * 5, 14 + r() * 6, 14, GOLD, 12, 1.3); blob(13 + r() * 8, 22 + r() * 6, 12, BERRY, 12, 1.2); }   // toward the ally and toward the enemy
   };
   if (style === 'forest') {
     // Black Forest: woods everywhere but the towns, some glades, and roads that wind from each town to the middle
     for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) set(x, y, TREE, 8.4);
-    for (let i = 0; i < 46; i++) disc(2 + r() * 60, 2 + r() * 60, 1.4 + r() * 2.5, GRASS);
-    const ac = Math.atan2(CY - BY, CX - BX), roads = 2 + (r() < .55 ? 1 : 0), stops = [];
+    for (let i = 0, n = half(46); i < n; i++) disc(2 + r() * 60, 2 + r() * 60, 1.4 + r() * 2.5, GRASS);
+    const ac = Math.atan2(CY - BY, CX - BX), roads = four ? 2 : 2 + (r() < .55 ? 1 : 0), stops = [];
     for (let k = 0; k < roads; k++) {
       const off = (k - (roads - 1) / 2) * 1.05; let h = ac + off, x = BX + Math.cos(h) * 6, y = BY + Math.sin(h) * 6;
       for (let st = 0; st < 90; st++) {
@@ -137,9 +159,17 @@ function tryGen(seed, style) {
     stops.forEach(([x, y, h], i) => { const s = i % 2 ? 1 : -1, gx = x + Math.cos(h + s * 1.57) * 3.4, gy = y + Math.sin(h + s * 1.57) * 3.4; disc((x + gx) / 2, (y + gy) / 2, 2.2, GRASS); disc(gx, gy, 2.4, GRASS); blob(gx, gy, 12, i === 1 ? BERRY : GOLD, 9, 1.2); });
   } else if (style === 'lakes') {
     // Lakes: two big lakes and a few ponds, with lighter woods
-    for (let i = 0; i < 2; i++) lake(16 + r() * 32, 16 + r() * 32, 3.6 + r() * 1.6, 13);
-    for (let i = 0; i < 3; i++) lake(4 + r() * 56, 4 + r() * 56, 1.6 + r() * 1.2, 12);
-    woods(8, 8.5); guard = true; home(r() * 6.283);
+    for (let i = 0, n = four ? 1 : 2; i < n; i++) lake(16 + r() * 32, 16 + r() * 32, 3.6 + r() * 1.6, 13);
+    for (let i = 0, n = half(3); i < n; i++) lake(4 + r() * 56, 4 + r() * 56, 1.6 + r() * 1.2, 12);
+    woods(half(8), 8.5); guard = true; home(r() * 6.283);
+  } else if (style === 'river' && four) {
+    // River with four towns: it runs across the middle between the teams, with a ford near each end and one in the middle
+    const amp = .5 + r() * .7, f1 = .14 + r() * .08, ph = r() * 6.283;
+    for (let x = 0; x <= CX + .5; x += .5) disc(x, CY + amp * Math.sin(f1 * x + ph), 1.7 + .35 * Math.sin(x * .37), WATER, 8);
+    guard = true; woods(half(9), 8.5); home(r() * 6.283);   // woods never dam the river
+    for (let x = 4; x < CX - 2; x += 2.6) { if (r() < .45) continue; blob(x, CY - 4 - r() * 2.4, 9, TREE, 8.5, 1.7); }
+    guard = false;
+    for (const x of [14 + r() * 5, CX]) disc(x, CY, 2.5, GRASS);   // fords between the towns and the middle, not straight across from a town
   } else if (style === 'river') {
     // River: it runs corner to corner between the towns, with a ford in the middle and one on each side
     const amp = (1.6 + r() * 1.8) * (r() < .5 ? -1 : 1), f1 = .1 + r() * .08, amp2 = (r() - .5) * 1.6, f2 = .21 + r() * .06, L = Math.hypot(CX, CY) + 3;
@@ -151,8 +181,8 @@ function tryGen(seed, style) {
     const fs = 15 + r() * 8; for (const s0 of [0, fs]) { const p = path(s0); disc(p[0], p[1], 2.5, GRASS); }
   } else {
     // Grassland: open ground, scattered woods and two ponds
-    for (let i = 0; i < 2; i++) blob(10 + r() * 44, 10 + r() * 44, 45, WATER, 14, 3.2);
-    woods(12, 8.5); home(r() * 6.283);
+    for (let i = 0, n = four ? 1 : 2; i < n; i++) blob(10 + r() * 44, 10 + r() * 44, 45, WATER, 14, 3.2);
+    woods(half(12), 8.5); home(r() * 6.283);
   }
   // both towns must be connected, and each needs food, gold and wood it can actually walk to
   const sx = 9, sy = 12, goal = (MH - 13) * MW + (MW - 10), q = [sy * MW + sx], seen = new Uint8Array(N);
@@ -160,6 +190,7 @@ function tryGen(seed, style) {
   for (let h = 0; h < q.length; h++) { const c = q[h], x = c % MW, y = (c / MW) | 0;
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + dx, ny = y + dy, n = ny * MW + nx; if (nx < 0 || ny < 0 || nx >= MW || ny >= MH || seen[n] || t[n]) continue; seen[n] = 1; q.push(n); } }
   if (!seen[goal]) return null;
+  if (four && !seen[sy * MW + (MW - 10)]) return null;   // the neighbouring ally can be reached too
   let nb = 0, ng = 0, nt = 0;
   for (let y = 0; y < 28; y++) for (let x = 0; x < 28; x++) {
     const i = y * MW + x, v = t[i]; if (v !== BERRY && v !== GOLD && v !== TREE) continue;
@@ -171,22 +202,25 @@ function tryGen(seed, style) {
 
 /* ---------- world ---------- */
 const newPlayer = () => ({ res: [0, 0, 0], pop: 0, cap: 0, kills: 0, lost: 0, razed: 0, alert: -999, housed: -999, gm: 1, bell: 0, tech: 0, age: 0, st: calcStats(0) });
+/* Players and teams: 1v1 is players 0 and 1 on teams 0 and 1. A team game has four players, 0 and 1 against 2 and 3. */
+const teamsFor = n => n === 4 ? [0, 0, 1, 1] : [0, 1];
+const enemy = (w, a, b) => w.team[a] !== w.team[b];
 function create(seed, opts) {
   opts = opts || {};
-  const g = genMap(seed, opts.map), tiles = g.tiles;
-  const w = { seed, map: g.style, tick: 0, tiles, amt: new Float32Array(N), occ: new Int32Array(N), blk: new Uint8Array(N), ents: new Map(), nid: 1, players: [], proj: [], events: [], tchg: [], winner: -1, ais: [], pb: 0, r: rng32(seed ^ 0x5bd1e995) };
+  const n = opts.n === 4 ? 4 : 2, g = genMap(seed, opts.map, n), tiles = g.tiles;
+  const w = { seed, map: g.style, n, team: teamsFor(n), tick: 0, tiles, amt: new Float32Array(N), occ: new Int32Array(N), blk: new Uint8Array(N), ents: new Map(), nid: 1, players: [], proj: [], events: [], tchg: [], winner: -1, ais: [], pb: 0, r: rng32(seed ^ 0x5bd1e995) };
   for (let i = 0; i < N; i++) { w.amt[i] = AMT0[tiles[i]]; w.blk[i] = tiles[i] ? 1 : 0; }
-  for (let p = 0; p < 2; p++) { const P = newPlayer(); P.res = [200, 260, 100]; w.players.push(P); }
-  for (let p = 0; p < 2; p++) {
+  for (let p = 0; p < n; p++) { const P = newPlayer(); P.res = [200, 260, 100]; w.players.push(P); }
+  for (let p = 0; p < n; p++) {
     const [tx, ty] = g.bases[p], down = ty < MH / 2; addBld(w, 'tc', p, tx, ty, true);
     for (let i = 0; i < 3; i++) { const v = addUnit(w, 'vil', p, (tx + 0.5 + i) * TS, (down ? ty + 3.6 : ty - 0.6) * TS); v.face = down ? Math.PI / 2 : -Math.PI / 2; }
   }
-  (opts.ai || []).forEach((d, p) => { if (d && DIFF[d]) { w.ais.push({ p, D: DIFF[d], mode: 0, wave: 0, next: DIFF[d].t0 }); w.players[p].gm = DIFF[d].gm; } });
+  (opts.ai || []).forEach((d, p) => { if (d && DIFF[d]) { w.ais.push({ p, D: DIFF[d], mode: 0, wave: 0, next: DIFF[d].t0, hx: (g.bases[p][0] + 1.5) * TS, hy: (g.bases[p][1] + 1.5) * TS }); w.players[p].gm = DIFF[d].gm; } });
   return w;
 }
-function mirror(seed, map) {
-  const g = genMap(seed, map);
-  return { seed, map: g.style, tick: 0, tiles: g.tiles, amt: null, occ: new Int32Array(N), ents: new Map(), players: [newPlayer(), newPlayer()], winner: -1 };
+function mirror(seed, map, n) {
+  n = n === 4 ? 4 : 2; const g = genMap(seed, map, n), players = []; for (let p = 0; p < n; p++) players.push(newPlayer());
+  return { seed, map: g.style, n, team: teamsFor(n), tick: 0, tiles: g.tiles, amt: null, occ: new Int32Array(N), ents: new Map(), players, winner: -1 };
 }
 function addUnit(w, k, o, x, y) {
   const e = { id: w.nid++, k, o, u: 1, x, y, px: x, py: y, hp: w.players[o].st.u[k].hp, st: 'idle', act: 0, face: o ? Math.PI : 0, cd: 0, carry: 0, ct: 0, gr: -1, gx: 0, gy: 0, gb: 0, tgt: 0, path: null, pi: 0, gk: null, rp: 0, rpc: 0, part: false, bd: 0, bt: 0, am: null, dx: 0, dy: 0, anch: false, hit: -999, gs: 0, gar: 0, prev: null, faith: 100, cv: 0 };
@@ -344,8 +378,37 @@ function kill(w, t, by) {
     if (t.gar && t.gar.length) ejectAll(w, t, false);
     if (by >= 0 && by !== t.o) w.players[by].razed++;
     w.events.push({ e: 'col', x: t.x | 0, y: t.y | 0, k: t.k, o: t.o, w: d.w });
-    if (t.k === 'tc' && w.winner < 0) w.winner = 1 - t.o;
+    if (t.k === 'tc') fallen(w, t.o);
   }
+}
+/* A player whose Town Center falls is out: their army fights on and their towers keep shooting, but they can't build or train, and what
+   they gather goes to an ally who still has a Town Center. A team loses once all its Town Centers are down; w.winner is the winning team. */
+const hasTC = (w, p) => { for (const e of w.ents.values()) if (!e.u && e.k === 'tc' && e.o === p) return true; return false; };
+function fallen(w, p) {
+  if (w.n === 2) { if (w.winner < 0) w.winner = 1 - p; return; }   // 1v1: the game ends at once, as it always has
+  if (hasTC(w, p)) return;
+  const P = w.players[p]; P.out = 1; P.bell = 0;
+  for (const e of Array.from(w.ents.values())) if (e.o === p && !e.u) { if (!e.done) kill(w, e, -1); else if (e.q && e.q.length) { e.q.length = 0; e.qt = 0; } }
+  giveRes(w, p);
+  if (w.winner >= 0) return;
+  const tm = w.team[p]; for (let q = 0; q < w.n; q++) if (w.team[q] === tm && hasTC(w, q)) return;
+  w.winner = 1 - tm;
+}
+function allyUp(w, p) { for (let q = 0; q < w.n; q++) if (q !== p && w.team[q] === w.team[p] && !w.players[q].out) return q; return -1; }
+function giveRes(w, p) { const a = allyUp(w, p); if (a < 0) return; const R = w.players[p].res, A = w.players[a].res; for (let i = 0; i < 3; i++) if (R[i] > 0) { A[i] += R[i]; R[i] = 0; } }
+/* A player who leaves a team game for good hands everything they have to a teammate. */
+function handOver(w, from, to) {
+  if (from === to || w.team[from] !== w.team[to]) return;
+  const F = w.players[from], T = w.players[to];
+  for (const e of w.ents.values()) {
+    if (e.o !== from) continue; e.o = to;
+    if (e.u) { F.pop--; T.pop++; const mx = T.st.u[e.k].hp; if (e.hp > mx) e.hp = mx; }
+    else if (e.done && BD[e.k].pop) { F.cap -= BD[e.k].pop; T.cap += BD[e.k].pop; }
+  }
+  for (const pr of w.proj) if (pr.o === from) pr.o = to;
+  for (let i = 0; i < 3; i++) { T.res[i] += F.res[i]; F.res[i] = 0; }
+  F.out = 1; F.gone = 1; F.bell = 0; if (hasTC(w, to)) T.out = 0;
+  w.ais = w.ais.filter(a => a.p !== from);
 }
 function fire(w, e, t, d) {
   const dm = damage(w, d, t, d.rng > 0);
@@ -358,7 +421,7 @@ function fire(w, e, t, d) {
 function acquire(w, e, rad, inclB) {
   let best = null, bd = rad * rad, bestB = null, bbd = bd;
   for (const t of w.ents.values()) {
-    if (t.o === e.o || (t.u && t.gar)) continue;
+    if (!enemy(w, t.o, e.o) || (t.u && t.gar)) continue;
     const dx = t.x - e.x, dy = t.y - e.y, d2 = dx * dx + dy * dy;
     if (t.u) { if (d2 < bd) { bd = d2; best = t; } }
     else if (inclB && t.k !== 'wall' && t.k !== 'gate') { const s = BD[t.k].w * TS * 0.5, dd = Math.max(0, Math.sqrt(d2) - s); if (dd * dd < bbd) { bbd = dd * dd; bestB = t; } }
@@ -367,7 +430,7 @@ function acquire(w, e, rad, inclB) {
 }
 function nearEnemyBld(w, e, rad) {
   let best = null, bd = rad * rad;
-  for (const t of w.ents.values()) { if (t.o === e.o || t.u) continue; const dx = t.x - e.x, dy = t.y - e.y, d2 = dx * dx + dy * dy; if (d2 < bd) { bd = d2; best = t; } }
+  for (const t of w.ents.values()) { if (!enemy(w, t.o, e.o) || t.u) continue; const dx = t.x - e.x, dy = t.y - e.y, d2 = dx * dx + dy * dy; if (d2 < bd) { bd = d2; best = t; } }
   return best;
 }
 
@@ -486,7 +549,7 @@ function afterTarget(w, e) {
 const tileKey = t => Math.floor(t.x / TS) + Math.floor(t.y / TS) * MW;
 function hurtFriend(w, e, rad) {
   let best = null, bd = rad * rad;
-  for (const t of w.ents.values()) { if (!t.u || t.o !== e.o || t.gar || t.id === e.id || t.hp >= w.players[t.o].st.u[t.k].hp) continue; const d2 = (t.x - e.x) ** 2 + (t.y - e.y) ** 2; if (d2 < bd) { bd = d2; best = t; } }
+  for (const t of w.ents.values()) { if (!t.u || enemy(w, t.o, e.o) || t.gar || t.id === e.id || t.hp >= w.players[t.o].st.u[t.k].hp) continue; const d2 = (t.x - e.x) ** 2 + (t.y - e.y) ** 2; if (d2 < bd) { bd = d2; best = t; } }
   return best;
 }
 /* A converted unit simply changes sides where it stands. */
@@ -536,7 +599,7 @@ function unitTick(w, e) {
       break;
     case 'heal': {
       const t = w.ents.get(e.tgt);
-      if (!t || !t.u || t.o !== e.o || t.gar || t.hp >= w.players[t.o].st.u[t.k].hp) { reset(w, e); const n = hurtFriend(w, e, d.los * TS); if (n) { e.st = 'heal'; e.tgt = n.id; } break; }
+      if (!t || !t.u || enemy(w, t.o, e.o) || t.gar || t.hp >= w.players[t.o].st.u[t.k].hp) { reset(w, e); const n = hurtFriend(w, e, d.los * TS); if (n) { e.st = 'heal'; e.tgt = n.id; } break; }
       const r = approach(w, e, rectOf(t), 50, 'h' + t.id + ':' + tileKey(t), 0);
       if (r === 1) { e.act = 7; e.face = Math.atan2(t.y - e.y, t.x - e.x); t.hp = Math.min(w.players[t.o].st.u[t.k].hp, t.hp + HEAL * DT); if ((w.tick + e.id) % TPS === 0) w.events.push({ e: 'heal', id: t.id, x: t.x | 0, y: t.y | 0 }); }
       else if (r === 2) reset(w, e);
@@ -544,7 +607,7 @@ function unitTick(w, e) {
     }
     case 'conv': {
       const t = w.ents.get(e.tgt);
-      if (!t || !t.u || t.o === e.o || t.gar || t.k === 'monk' || e.faith < 100) { reset(w, e); break; }
+      if (!t || !t.u || !enemy(w, t.o, e.o) || t.gar || t.k === 'monk' || e.faith < 100) { reset(w, e); break; }
       const r = approach(w, e, rectOf(t), d.rng, 'c' + t.id + ':' + tileKey(t), 0);
       if (r === 1) {
         e.act = 8; e.face = Math.atan2(t.y - e.y, t.x - e.x); e.cv += DT;
@@ -566,7 +629,7 @@ function unitTick(w, e) {
     }
     case 'atk': {
       const t = w.ents.get(e.tgt);
-      if (!t || t.o === e.o) { afterTarget(w, e); break; }
+      if (!t || !enemy(w, t.o, e.o)) { afterTarget(w, e); break; }
       const R = rectOf(t), reach = d.rng > 0 ? d.rng : 10 + (t.u ? UD[t.k].r : 0);
       const key = t.u ? 'a' + t.id + ':' + (Math.floor(t.x / TS) + Math.floor(t.y / TS) * MW) : 'a' + t.id;
       const r = approach(w, e, R, reach, key, t.u ? 0 : 1);
@@ -685,7 +748,7 @@ function bldTick(w, b) {
     if (b.cd > 0) b.cd -= DT;
     else if ((w.tick + b.id) % 4 === 0) {
       const n = b.k === 'tc' ? Math.min(TC_ARROWS, 1 + b.gar.length) : 1, r2 = d.rng * d.rng, list = [];
-      for (const t of w.ents.values()) { if (!t.u || t.o === b.o || t.gar) continue; const dd = (t.x - b.x) ** 2 + (t.y - b.y) ** 2; if (dd < r2) list.push([dd, t]); }
+      for (const t of w.ents.values()) { if (!t.u || !enemy(w, t.o, b.o) || t.gar) continue; const dd = (t.x - b.x) ** 2 + (t.y - b.y) ** 2; if (dd < r2) list.push([dd, t]); }
       if (list.length) { list.sort((p, q) => p[0] - q[0]); b.cd = d.rof; for (let i = 0; i < n; i++) fire(w, b, list[i % Math.min(list.length, 3)][1], d); }
     }
   }
@@ -722,7 +785,8 @@ function pay(w, p, cost) {
   for (let i = 0; i < 3; i++) R[i] -= cost[i]; return true;
 }
 function cmd(w, p, c) {
-  if (!c || (p !== 0 && p !== 1)) return;
+  if (!c || !(p >= 0 && p < w.n)) return;
+  if (w.players[p].out && (c.c === 'build' || c.c === 'assist' || c.c === 'train' || c.c === 'research' || c.c === 'bell')) { msg(w, p, 'Your Town Center has fallen: you can no longer build or train'); return; }
   const own = ids => (Array.isArray(ids) ? ids : []).map(i => w.ents.get(i)).filter(e => e && e.o === p);
   const units = () => own(c.ids).filter(e => e.u && !e.gar).map(e => { e.prev = null; return e; });
   switch (c.c) {
@@ -733,7 +797,7 @@ function cmd(w, p, c) {
       break;
     }
     case 'attack': {
-      const t = w.ents.get(c.t); if (!t || t.o === p) return;
+      const t = w.ents.get(c.t); if (!t || !enemy(w, t.o, p)) return;
       const us = units(), monks = us.filter(e => e.k === 'monk');
       us.forEach(e => { if (e.k !== 'monk') { reset(w, e); e.st = 'atk'; e.tgt = t.id; } });
       if (monks.length && t.u) {
@@ -745,7 +809,7 @@ function cmd(w, p, c) {
       break;
     }
     case 'heal': {
-      const t = w.ents.get(c.t); if (!t || !t.u || t.o !== p) return;
+      const t = w.ents.get(c.t); if (!t || !t.u || enemy(w, t.o, p)) return;
       units().filter(e => e.k === 'monk' && e.id !== t.id).forEach(e => { reset(w, e); e.st = 'heal'; e.tgt = t.id; });
       break;
     }
@@ -835,12 +899,18 @@ function researchPlan(D, mix, age) {
 }
 function aiThink(w, ai) {
   const p = ai.p, P = w.players[p], D = ai.D, t = w.tick / TPS;
-  const vils = [], army = [], monks = [], B = {}, foes = [], fb = []; let tc = null, etc = null;
+  if (w.winner >= 0) return;
+  const vils = [], army = [], monks = [], B = {}, foes = [], fb = [], etcs = []; let tc = null, etc = null;
   for (const e of w.ents.values()) {
     if (e.o === p) { if (e.u) (e.k === 'vil' ? vils : e.k === 'monk' ? monks : army).push(e); else { (B[e.k] || (B[e.k] = [])).push(e); if (e.k === 'tc') tc = e; } }
-    else if (e.u) foes.push(e); else { fb.push(e); if (e.k === 'tc') etc = e; }
+    else if (!enemy(w, e.o, p)) continue;
+    else if (e.u) foes.push(e); else { fb.push(e); if (e.k === 'tc') etcs.push(e); }
   }
-  if (!tc || !etc) return;
+  if (tc) ai.hx = tc.x, ai.hy = tc.y;
+  // the enemy town it goes after is the nearest one still standing
+  { let bd = 1e18; for (const b of etcs) { const d = (b.x - ai.hx) ** 2 + (b.y - ai.hy) ** 2; if (d < bd) { bd = d; etc = b; } } }
+  if (!etc) return;
+  if (!tc) { aiFallen(w, ai, army, fb, foes); return; }
   const cnt = k => B[k] ? B[k].length : 0, pend = k => B[k] ? B[k].filter(b => !b.done).length : 0;
   const can = c => P.res[0] >= c[0] && P.res[1] >= c[1] && P.res[2] >= c[2];
   const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -1018,11 +1088,23 @@ function aiThink(w, ai) {
   }
 }
 
+/* A computer player whose Town Center has fallen keeps fighting with what is left: idle soldiers go for the nearest enemy building. */
+function aiFallen(w, ai, army, fb, foes) {
+  for (const a of army) {
+    if (a.st !== 'idle') continue;
+    let tb = null, bd = 1e18;
+    for (const f of foes) { if (f.gar) continue; const d = (f.x - a.x) ** 2 + (f.y - a.y) ** 2; if (d < (8 * TS) ** 2 && d < bd) { bd = d; tb = f; } }
+    if (!tb) for (const b of fb) { const d = (b.x - a.x) ** 2 + (b.y - a.y) ** 2; if (d < bd) { bd = d; tb = b; } }
+    if (tb) cmd(w, ai.p, { c: 'amove', ids: [a.id], x: tb.x, y: tb.y });
+  }
+}
+
 /* ---------- tick ---------- */
 function step(w) {
   w.tick++; w.pb = 14;
   for (const e of w.ents.values()) if (e.u) { e.px = e.x; e.py = e.y; }
   for (const ai of w.ais) if ((w.tick + ai.p * 7) % ai.D.iv === 0) aiThink(w, ai);
+  if (w.n > 2) for (let p = 0; p < w.n; p++) if (w.players[p].out) giveRes(w, p);
   const list = Array.from(w.ents.values()), us = [];
   for (const e of list) { if (!w.ents.has(e.id)) continue; if (e.u) { unitTick(w, e); us.push(e); } else bldTick(w, e); }
   for (let i = w.proj.length - 1; i >= 0; i--) {
@@ -1051,7 +1133,7 @@ function snapshot(w) {
     if (x.u) e.push([x.id, UK.indexOf(x.k), x.o, Math.round(x.x), Math.round(x.y), Math.ceil(x.hp), x.act, Math.round(x.face * 100), (x.ct | 0) + (x.carry >= 1 ? 3 : 0), x.gar | 0, x.k === 'monk' ? x.faith | 0 : 100]);
     else e.push([x.id, 10 + BK.indexOf(x.k), x.o, x.tx, x.ty, Math.ceil(x.hp), x.done ? 100 : Math.min(99, Math.floor(x.prog * 100)), x.q.map(k => TECH[k] ? 100 + TECH[k].i : UK.indexOf(k)), Math.round(x.qt * 10) / 10, x.rx | 0, x.ry | 0, Math.ceil(x.food || 0), x.gar ? x.gar.length : 0]);
   }
-  return { k: w.tick, pl: w.players.map(p => [p.res[0] | 0, p.res[1] | 0, p.res[2] | 0, p.pop, p.cap, p.kills, p.lost, p.razed, p.bell | 0, p.tech, p.age]), e, win: w.winner };
+  return { k: w.tick, pl: w.players.map(p => [p.res[0] | 0, p.res[1] | 0, p.res[2] | 0, p.pop, p.cap, p.kills, p.lost, p.razed, p.bell | 0, p.tech, p.age, (p.out | 0) + (p.gone ? 2 : 0)]), e, win: w.winner };
 }
 function applySnapshot(m, s, alpha) {
   const seen = new Set(); m.occ.fill(0);
@@ -1064,17 +1146,17 @@ function applySnapshot(m, s, alpha) {
     } else {
       const k = BK[a[1] - 10], d = BD[k];
       if (!e) { e = { id, k, o: a[2], u: 0, tx: a[3], ty: a[4], x: (a[3] + d.w / 2) * TS, y: (a[4] + d.h / 2) * TS }; e.px = e.x; e.py = e.y; m.ents.set(id, e); }
-      e.hp = a[5]; e.prog = a[6] / 100; e.done = a[6] >= 100; e.q = a[7].map(i => i >= 100 ? TK[i - 100] : UK[i]); e.qt = a[8]; e.rx = a[9]; e.ry = a[10]; e.food = a[11] || 0; e.garN = a[12] || 0;
+      e.o = a[2]; e.hp = a[5]; e.prog = a[6] / 100; e.done = a[6] >= 100; e.q = a[7].map(i => i >= 100 ? TK[i - 100] : UK[i]); e.qt = a[8]; e.rx = a[9]; e.ry = a[10]; e.food = a[11] || 0; e.garN = a[12] || 0;
       for (let y = e.tx >= 0 ? e.ty : 0; y < e.ty + d.h; y++) for (let x = e.tx; x < e.tx + d.w; x++) m.occ[y * MW + x] = id;
     }
   }
   for (const id of Array.from(m.ents.keys())) if (!seen.has(id)) m.ents.delete(id);
-  s.pl.forEach((a, i) => { const P = m.players[i]; P.res = [a[0], a[1], a[2]]; P.pop = a[3]; P.cap = a[4]; P.kills = a[5]; P.lost = a[6]; P.razed = a[7]; P.bell = a[8] || 0; P.age = a[10] || 0; if ((a[9] | 0) !== P.tech) { P.tech = a[9] | 0; P.st = calcStats(P.tech); } });
+  s.pl.forEach((a, i) => { const P = m.players[i]; P.res = [a[0], a[1], a[2]]; P.pop = a[3]; P.cap = a[4]; P.kills = a[5]; P.lost = a[6]; P.razed = a[7]; P.bell = a[8] || 0; P.age = a[10] || 0; P.out = (a[11] | 0) & 1; P.gone = (a[11] | 0) >> 1; if ((a[9] | 0) !== P.tech) { P.tech = a[9] | 0; P.st = calcStats(P.tech); } });
   m.tick = s.k; m.winner = s.win;
 }
 
 const Sim = { TS, MW, MH, TPS, DT, MAXPOP, GRASS, TREE, GOLD, BERRY, WATER, RES_OF, UD, BD, UK, BK, RNAME, FARM_FOOD, RESEED, GAR, TC_ARROWS, TECH, TK, AGES, MAPS, MAPN, FAITH_T, CASTLE_REQ,
-  create, mirror, genMap, mapStyle, step, cmd, canPlace, snapshot, applySnapshot, rng32, has, calcStats, techBlock, castleNeeds,
+  create, mirror, genMap, mapStyle, enemy, teamsFor, handOver, hasTC, step, cmd, canPlace, snapshot, applySnapshot, rng32, has, calcStats, techBlock, castleNeeds,
   ust: (w, e) => w.players[e.o].st.u[e.k], bst: (w, e) => w.players[e.o].st.b[e.k], _addUnit: addUnit, _addBld: addBld };
 if (typeof module !== 'undefined' && module.exports) module.exports = Sim; else root.Sim = Sim;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -152,7 +152,15 @@ table.stats th{color:var(--muted);font-weight:500;font-size:13px}
 .seat .ms{margin-left:auto;font-weight:500;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
 #lobMapG{margin:0;display:flex;align-items:center;gap:14px;font-weight:700;color:var(--vellum)}
 #lobMapG .pv{width:168px;flex:none;background:rgba(26,20,14,.92);border:1px solid #5c4a2e;border-radius:3px;padding:6px}
-#lobMapG[hidden],#lobMaps[hidden],.choices[hidden]{display:none}
+#lobMapG[hidden],#lobMaps[hidden],.choices[hidden],#lobTeam[hidden],#lobDiff[hidden],#lobTeamG[hidden]{display:none}
+.tmodes .mapb{padding:8px 8px;font-size:14.5px}
+.tmodes .mapb span{white-space:normal}
+.tdiffs{margin-top:6px}
+.tdiffs .mapb{flex-direction:row;justify-content:center;gap:6px;padding:6px 6px}
+.tdiffs small{font-weight:400;color:var(--muted);font-size:12px}
+#lobTeamG{margin:0;font-weight:700;color:var(--vellum)}
+.seats .tm{list-style:none;margin:4px 0 -2px;color:var(--muted);font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
+.seat.cpu{color:#d8cdb2;border-style:dashed}
 #lobText{margin-top:12px}
 .big.go{border-left-color:var(--ok);margin-top:4px}
 .big:disabled{opacity:.5;cursor:default}
@@ -247,6 +255,10 @@ body.demo #chat{bottom:20px}
       <h2 id="lobH">Online room</h2>
       <div id="codeBox" hidden><span>Room code</span><b id="codeV"></b></div>
       <ul class="seats" id="seats"></ul>
+      <h2>Game</h2>
+      <div class="maps tmodes" id="lobTeam"><button class="mapb" data-team="2"><span>Against each other</span></button><button class="mapb" data-team="4"><span>Both of you against two computers</span></button></div>
+      <div class="maps tdiffs" id="lobDiff" hidden><button class="mapb" data-tdiff="easy"><span>Easy</span></button><button class="mapb" data-tdiff="normal"><span>Standard</span><small>suggested</small></button><button class="mapb" data-tdiff="hard"><span>Hard</span></button></div>
+      <p id="lobTeamG" hidden></p>
       <h2>Map</h2>
       <div class="maps" id="lobMaps"><button class="mapb" data-map="random"><canvas class="pv" width="200" height="100" aria-hidden="true"></canvas><span>Random</span></button><button class="mapb" data-map="grass"><canvas class="pv" width="200" height="100" aria-hidden="true"></canvas><span>Grassland</span></button><button class="mapb" data-map="forest"><canvas class="pv" width="200" height="100" aria-hidden="true"></canvas><span>Black Forest</span></button><button class="mapb" data-map="lakes"><canvas class="pv" width="200" height="100" aria-hidden="true"></canvas><span>Lakes</span></button><button class="mapb" data-map="river"><canvas class="pv" width="200" height="100" aria-hidden="true"></canvas><span>River</span></button></div>
       <div id="lobMapG" hidden><canvas class="pv" width="336" height="168" aria-hidden="true"></canvas><span id="lobMapGT"></span></div>

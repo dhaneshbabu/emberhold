@@ -321,7 +321,7 @@ function emitHorse(ps, root, coat, mane, pc, gait, ph, t, id, fade) {
 }
 
 /* ---------- units ---------- */
-const TEAMDIM = [new THREE.Color(), new THREE.Color()];
+const TEAMDIM = [new THREE.Color(), new THREE.Color(), new THREE.Color(), new THREE.Color()];
 const CL = { leg: null, shin: null, chest: null, sleeve: null, fore: null, glove: null, skirt: null, skirtMail: false, belt: null, surcoat: null, cape: null, cowl: null, helm: null, helmC: null, coif: false, plume: null, shield: null, shieldC: null, mail: false, quiver: false };
 function clothes() { for (const k in CL) CL[k] = null; CL.skirtMail = CL.coif = CL.mail = CL.quiver = false; return CL; }
 const hand = (k, rot, roll) => ({ k, rot, roll }), handUp = (k, up, yaw, dx, dy, dz) => ({ k, up, yaw, dx, dy, dz });
