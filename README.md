@@ -8,9 +8,9 @@ It runs in any recent desktop browser. Nothing to install, no account needed. A 
 
 ## Playing
 
-**Pick a map** at the top of the menu: Grassland, Black Forest (narrow roads through dense woods), Lakes, River (cross at the fords) or Random. Each button shows a picture of the land, and the menu backdrop shows the map you picked. In single player you start on fresh land in a random corner every game; in a room with a friend, the picture is the exact layout you will play, start corners included.
+**Pick a map** at the top of the menu: Grassland, Black Forest (narrow roads through dense woods), Lakes, River (cross at the fords) or Random. Each button shows a picture of the land, and the menu backdrop shows the map you picked. The picture is the exact layout you will play, start corners included; after each game that map rolls fresh land.
 
-**Against the computer:** pick Easy, Standard or Hard. The first attack comes after about 13, 9 or 7 minutes. Easy keeps things simple. Standard and Hard:
+**Against the computer:** pick Easy, Standard or Hard, then press *Start game* (or Enter). The menu remembers your map and difficulty for next time. The first attack comes after about 13, 9 or 7 minutes. Easy keeps things simple. Standard and Hard:
 - advance to the Castle Age and buy upgrades
 - build armies to counter yours and bring Monks
 - raid exposed villagers, pull back from fights they're losing, and ring their own town bell
@@ -82,7 +82,7 @@ The browser tests drive headless Chrome with Playwright, using SwiftShader for W
 
 ```
 node tools/pw.mjs tests/smoke.mjs   # loads the page and plays a few minutes
-node tools/pw.mjs tests/previews.mjs # map pictures on every map button; the menu backdrop follows the pick
+node tools/pw.mjs tests/previews.mjs # the main menu: map pictures, the backdrop follows the pick, difficulty then Start game or Enter
 node tests/online.mjs               # tabs against a local PeerServer: lobby and its shared map layout, host speed, round trip, chat, pings, orders, full room, stall, drop and rejoin, rematch
 node tests/coop.mjs                 # two tabs together against two computers: room, shared layout, shared vision, a fallen Town Center, a friend who leaves
 node tests/version.mjs              # old, out-of-date and current pages meeting each other

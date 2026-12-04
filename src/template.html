@@ -100,6 +100,11 @@ body.demo .hud,body.demo #msgs{display:none !important}
 .big{flex:1 1 130px;text-align:left;background:rgba(26,20,14,.92);border:1px solid #5c4a2e;border-left:3px solid var(--gold);border-radius:3px;padding:10px 12px;font-weight:800;font-size:17px}
 .big small{display:block;font-weight:400;font-size:13.5px;color:var(--muted);margin-top:2px;line-height:1.3}
 .big:hover{background:rgba(44,34,22,.95);border-color:var(--gold)}
+.big.on{border-color:var(--gold);background:rgba(70,54,30,.95);box-shadow:inset 0 -2px 0 var(--gold)}
+.big.on small{color:#e6dbc0}
+.big.play{margin-top:8px;font-size:19px;color:#f6edd2;background:linear-gradient(180deg,rgba(62,88,40,.96),rgba(40,60,26,.96));border-color:#7da35a;border-left-color:var(--ok)}
+.big.play:hover{background:linear-gradient(180deg,rgba(76,108,48,.98),rgba(50,74,32,.98));border-color:#a8d07e}
+.big.play small{font-size:14px;color:#d6e6c2}
 .maps{display:flex;gap:6px}
 .mapb{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;gap:4px;background:rgba(26,20,14,.92);border:1px solid #5c4a2e;border-radius:3px;padding:5px 3px 5px;font-weight:700;font-size:13.5px;line-height:1.15;color:#d8cdb2;text-align:center}
 .mapb span{white-space:nowrap}
@@ -234,6 +239,7 @@ body.demo #chat{bottom:20px}
         <button class="big" data-diff="normal">Standard<small>First attack after about 9 minutes</small></button>
         <button class="big" data-diff="hard">Hard<small>Attacks from about 7 minutes with larger waves</small></button>
       </div>
+      <div class="choices"><button class="big go play" id="bPlay">Start game<small id="bPlayS">Standard on a random map</small></button></div>
       <h2>Play against a friend</h2>
       <div class="namer"><label for="myName">Your name</label><input id="myName" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Shown to your friend"></div>
       <div class="choices"><button class="big" id="bOnline">Online with a room code<small>Host and share a 4-letter code, or join a friend's game</small></button><button class="big" id="bLan">Two players on this network<small>One of you runs the game server on a Mac or PC</small></button></div>

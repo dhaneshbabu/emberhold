@@ -15,6 +15,8 @@ const CASTLE_DESC = 'Unlocks the Monastery, the second row of Blacksmith upgrade
 const UPG = { spear: 'pike', sword: 'longsw', archer: 'xbow' }, LINES = [['forge', 'iron'], ['fletch', 'bodkin'], ['scale', 'chain'], ['padded', 'leather'], ['sbard', 'cbard']];
 const garN = b => b.gar ? (Array.isArray(b.gar) ? b.gar.length : 0) : (b.garN || 0);
 let mapPick = 'random'; try { const m = localStorage.getItem('emberhold.map'); if (m && (m === 'random' || Sim.MAPS.indexOf(m) >= 0)) mapPick = m; } catch (e) { }
+const DIFFN = { easy: 'Easy', normal: 'Standard', hard: 'Hard' };
+let diffPick = 'normal'; try { const d = localStorage.getItem('emberhold.diff'); if (DIFFN[d]) diffPick = d; } catch (e) { }
 
 let R = null, W = null, mode = 'demo', demo = true, me = 0, running = false, paused = false, over = false, reveal = true;
 let dpr = 1, acc = 0, alpha = 1, last = 0, snapAt = 0, needCenter = false, demoAim = null, simHold = false;
@@ -624,6 +626,10 @@ cv.addEventListener('wheel', e => {
 }, { passive: false });
 window.addEventListener('keydown', e => {
   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;   // typing a name, a code or a chat line
+  if (e.key === 'Enter' && !e.repeat && inMainMenu()) {   // Start game; a map or difficulty button that still has the focus doesn't swallow it
+    const a = document.activeElement;
+    if (!a || a === document.body || a.matches('[data-map],[data-diff],#bPlay')) { e.preventDefault(); startSolo(); return; }
+  }
   if (e.key === 'Enter' && chatOn() && !e.repeat && !(e.target && e.target.closest && e.target.closest('button,a'))) { chatOpen(); e.preventDefault(); return; }
   keys[e.code] = true; if (demo || !running || over) return;
   if (e.code.indexOf('Arrow') === 0 || e.code === 'Space') e.preventDefault();
@@ -676,7 +682,21 @@ $('bQuit').addEventListener('click', () => {
 });
 $('bAgain').addEventListener('click', () => toMenu());
 $('bView').addEventListener('click', () => { $('end').hidden = true; $('bQuit').textContent = 'Results'; quitArmed = 0; });
-document.querySelectorAll('[data-diff]').forEach(b => b.addEventListener('click', () => { initAudio(); newGame({ mode: 'sp', seed: (Math.random() * 1e9) | 0, diff: b.dataset.diff, map: mapPick }); sfx('done'); }));
+/* Against the computer: pick a map and a difficulty, then Start game (or Enter). The game is played on the layout in the map's picture,
+   and that map rolls fresh land for next time. */
+function showDiffs() {
+  document.querySelectorAll('[data-diff]').forEach(b => { const on = b.dataset.diff === diffPick; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+  $('bPlayS').textContent = DIFFN[diffPick] + ' on ' + (mapPick === 'random' ? 'a random map' : Sim.MAPN[mapPick]);
+}
+document.querySelectorAll('[data-diff]').forEach(b => b.addEventListener('click', () => { diffPick = DIFFN[b.dataset.diff] ? b.dataset.diff : 'normal'; try { localStorage.setItem('emberhold.diff', diffPick); } catch (e) { } showDiffs(); sfx('sel'); }));
+function startSolo() {
+  initAudio();
+  const seed = seeds[mapPick];
+  newGame({ mode: 'sp', seed, diff: diffPick, map: mapPick }); sfx('done');
+  seeds[mapPick] = newSeed(); drawPreviews();
+}
+$('bPlay').addEventListener('click', startSolo);
+const inMainMenu = () => demo && !$('menu').hidden && !$('mMain').hidden && !inRoom();
 function showMaps() { document.querySelectorAll('[data-map]').forEach(b => { b.classList.toggle('on', b.dataset.map === mapPick); b.setAttribute('aria-pressed', b.dataset.map === mapPick); }); }
 
 /* ---------- map previews ---------- */
@@ -711,9 +731,9 @@ function drawPreview(cv, map, seed, n) {
   if (map === 'random') { c.font = '700 ' + Math.round(h * .62) + 'px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineWidth = h * .06; c.strokeStyle = '#0b0a08'; c.fillStyle = '#f3e3b5'; c.strokeText('?', w / 2, h * .54); c.fillText('?', w / 2, h * .54); }
 }
 function drawPreviews() { document.querySelectorAll('[data-map]').forEach(b => drawPreview(b.querySelector('canvas'), b.dataset.map, seeds[b.dataset.map], b.closest('#lobMaps') ? teamN : 2)); }
-drawPreviews();
+drawPreviews(); showDiffs();
 document.querySelectorAll('[data-map]').forEach(b => b.addEventListener('click', () => {
-  mapPick = b.dataset.map; try { localStorage.setItem('emberhold.map', mapPick); } catch (e) { } showMaps(); sfx('sel'); syncBackdrop();
+  mapPick = b.dataset.map; try { localStorage.setItem('emberhold.map', mapPick); } catch (e) { } showMaps(); showDiffs(); sfx('sel'); syncBackdrop();
   if (role === 'host' && net && peerIn && inLobby()) net.send(lobbyMsg());   // the friend's lobby shows the new map
 }));
 showMaps();
@@ -777,7 +797,6 @@ function renderLobby() {
   $('bStartS').textContent = peerIn ? 'Everyone is here' : lan ? 'Waiting for the second player' : 'Waiting for your friend to join';
 }
 /* Host: the game type, one against the other or both together against two computers. */
-const DIFFN = { easy: 'Easy', normal: 'Standard', hard: 'Hard' };
 document.querySelectorAll('[data-team]').forEach(b => b.addEventListener('click', () => { teamN = +b.dataset.team === 4 ? 4 : 2; sfx('sel'); lobbyChanged(); }));
 document.querySelectorAll('[data-tdiff]').forEach(b => b.addEventListener('click', () => { teamDiff = DIFFN[b.dataset.tdiff] ? b.dataset.tdiff : 'normal'; sfx('sel'); lobbyChanged(); }));
 function lobbyChanged() { drawPreviews(); renderLobby(); syncBackdrop(); if (role === 'host' && net && peerIn && inLobby()) net.send(lobbyMsg()); }

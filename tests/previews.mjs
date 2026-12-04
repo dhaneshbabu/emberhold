@@ -1,5 +1,6 @@
-// Map previews in the main menu: every map button has a picture drawn from its layout (Random its own), the pictured layout matches the
-// map Sim.genMap makes from that seed, and the menu backdrop follows the pick (Random keeps Grassland).
+// The main menu: every map button has a picture drawn from its layout (Random its own), the pictured layout matches the map Sim.genMap
+// makes from that seed, and the menu backdrop follows the pick (Random keeps Grassland). Against the computer, picking a difficulty only
+// selects it (remembered); Start game or Enter starts on the pictured layout, and that map rolls fresh land for next time.
 // The online room's shared layout is covered in tests/online.mjs.
 export default async ({ page, shot, sleep, url, log }) => {
   const res = []; const ok = (c, m) => { res.push(c); log((c ? 'PASS ' : 'FAIL ') + m); };
@@ -35,10 +36,29 @@ export default async ({ page, shot, sleep, url, log }) => {
     ok(s.mode === 'demo' && s.map === want && s.seed === s.seeds[m] && s.pick === m, 'picking ' + m + ' puts ' + want + ' behind the menu on the pictured seed ' + s.seed);
     if (m !== 'random') await shot('/tmp/eh/previews-backdrop-' + m + '.png');
   }
-  // single player still rolls its own seed and starts on the chosen map
+  // against the computer: picking a difficulty only selects it; Start game (or Enter) starts on the pictured layout
   await page.evaluate(() => document.querySelector('#maps [data-map="lakes"]').click()); await sleep(800);
-  await page.evaluate(() => document.querySelector('[data-diff="normal"]').click()); await sleep(800);
-  const sp = await page.evaluate(() => ({ mode: window.__game.mode, map: window.__game.W.map }));
-  ok(sp.mode === 'sp' && sp.map === 'lakes', 'single player starts on the picked map (' + sp.map + ')');
+  await page.evaluate(() => document.querySelector('[data-diff="hard"]').click()); await sleep(1500);
+  const pick = await page.evaluate(() => ({ mode: window.__game.mode, on: [...document.querySelectorAll('[data-diff]')].filter(b => b.classList.contains('on')).map(b => b.dataset.diff), label: document.getElementById('bPlay').textContent, saved: localStorage.getItem('emberhold.diff') }));
+  ok(pick.mode === 'demo' && pick.on.join() === 'hard' && pick.saved === 'hard', 'clicking Hard selects it and starts nothing (still ' + pick.mode + ')');
+  ok(/Start game\s*Hard on Lakes/.test(pick.label), 'the Start button names the pick: "' + pick.label + '"');
+  await shot('/tmp/eh/menu-start.png');
+  await page.reload(); await page.waitForFunction(() => window.__booted === 1, null, { timeout: 60000 }); await sleep(1500);
+  const kept = await page.evaluate(() => ({ on: [...document.querySelectorAll('[data-diff]')].filter(b => b.classList.contains('on')).map(b => b.dataset.diff).join(), map: [...document.querySelectorAll('#maps [data-map]')].filter(b => b.classList.contains('on')).map(b => b.dataset.map).join(), label: document.getElementById('bPlayS').textContent }));
+  ok(kept.on === 'hard' && kept.map === 'lakes' && kept.label === 'Hard on Lakes', 'after a reload the menu still has Hard on Lakes picked');
+  const want = await page.evaluate(() => ({ seed: window.__game.room().seeds.lakes, t0: Sim.create(1, { ai: [null, 'hard'] }).ais[0].D.t0 }));
+  await page.evaluate(() => document.getElementById('bPlay').click()); await sleep(1000);
+  const sp = await page.evaluate(() => { const g = window.__game, W = g.W; return { mode: g.mode, map: W.map, seed: W.seed, ais: W.ais.map(a => a.p + ':' + a.D.t0).join(), next: g.room().seeds.lakes }; });
+  ok(sp.mode === 'sp' && sp.map === 'lakes' && sp.seed === want.seed && sp.ais === '1:' + want.t0, 'Start game starts Hard on the pictured Lakes layout (seed ' + sp.seed + ')');
+  ok(sp.next !== want.seed, 'Lakes rolled fresh land for the next game');
+  // back to the menu: Enter starts the next one, but not while typing a name
+  await page.evaluate(() => { const q = document.getElementById('bQuit'); q.click(); q.click(); }); await sleep(1500);
+  await page.focus('#myName'); await page.keyboard.press('Enter'); await sleep(800);
+  ok(await page.evaluate(() => window.__game.mode) === 'demo', 'Enter in the name field doesn\'t start a game');
+  await page.evaluate(() => { document.activeElement.blur(); document.querySelector('[data-diff="easy"]').click(); document.querySelector('[data-diff="easy"]').focus(); });
+  const seedE = await page.evaluate(() => window.__game.room().seeds.lakes);
+  await page.keyboard.press('Enter'); await sleep(1000);
+  const sp2 = await page.evaluate(() => ({ mode: window.__game.mode, seed: window.__game.W.seed, t0: window.__game.W.ais[0] && window.__game.W.ais[0].D.t0, want: Sim.create(1, { ai: [null, 'easy'] }).ais[0].D.t0 }));
+  ok(sp2.mode === 'sp' && sp2.seed === seedE && sp2.t0 === sp2.want, 'Enter (with the Easy button still focused) starts Easy on the new pictured layout');
   log(res.every(Boolean) ? 'ALL PASS' : 'SOME FAILED');
 };
