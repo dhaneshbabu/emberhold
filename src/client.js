@@ -129,6 +129,7 @@ function updateFog() {
 
 /* ---------- game lifecycle ---------- */
 function newGame(o) {
+  if (mode === 'sp' && !over) saveGame();   // leaving a game keeps it for later
   mode = o.mode; demo = mode === 'demo'; me = mode === 'guest' ? 1 : 0; reveal = demo; paused = false; over = false;
   sel = []; selSet = new Set(); groups = {}; placing = null; cmdMode = null; pings = []; mapPings = []; ghosts = new Map(); netEv = []; netTc = []; lastAlert = null; needCenter = false; demoAim = null;
   snapQ = []; play.reset(); lastPlay = 0; lastK = -1; snapGap = 100; lost = null; netWait(''); wantRematch = [false, false]; $('bQuit').textContent = 'Leave game'; quitArmed = 0;
@@ -138,7 +139,7 @@ function newGame(o) {
   else {
     // a team game here is the two of you (players 0 and 1) against two computers (2 and 3)
     const ai = demo ? (n === 4 ? ['normal', 'normal', 'normal', 'normal'] : ['normal', 'normal']) : mode === 'sp' ? [null, o.diff] : n === 4 ? [null, null, o.diff || 'normal', o.diff || 'normal'] : [];
-    W = Sim.create(o.seed, { ai, map: o.map, n });
+    W = o.world || Sim.create(o.seed, { ai, map: o.map, n }); soloDiff = o.diff || 'normal'; savedTick = W.tick;
     if (demo) { for (let i = 0; i < 6400 && W.winner < 0; i++) { Sim.step(W); W.events.length = 0; } W.tchg.length = 0; }
   }
   R.load(W, o.seed, { reveal });
@@ -147,11 +148,47 @@ function newGame(o) {
   R.view.zoom = demo ? 1.2 : (innerWidth > 1700 ? 1.7 : 1.55);
   if (demo) centerOn(WPX / 2, WPX / 2); else if (mode !== 'guest') { const t = myTC(); if (t) centerOn(t.x, t.y); }
   $('menu').hidden = !demo; $('end').hidden = true; $('pause').hidden = true;
-  $('bPause').hidden = mode !== 'sp'; sideLabel(); $('side').style.color = COL[me].l;
+  $('bPause').hidden = mode !== 'sp'; $('bPause').textContent = 'Pause'; sideLabel(); $('side').style.color = COL[me].l;
   updateFog(); hudSig = ''; cmdSig = ''; updateHud(true); chatShow();
   if (!demo) setTimeout(() => { if (W && !demo) showMsg('Map: ' + Sim.MAPN[W.map], ''); }, 400);
   if (mode === 'host' || mode === 'guest') setTimeout(() => { if (W && !demo && !over && inRoom()) showMsg('Press Enter to chat. Option-click the map to ping a spot for your friend.', ''); }, 2600);
 }
+/* ---------- the saved game (single player) ----------
+   One game against the computer is kept in this browser: every 20 s, when it is paused or left, and when the page is closed or reloaded.
+   It is the world itself (Sim.save) plus what the player had explored, seen, grouped and was looking at. */
+const SAVE_KEY = 'emberhold.save', bits = a => Array.from(a).join('');
+let soloDiff = 'normal', savedTick = 0, saveInfo = null;
+function saveGame() {
+  if (mode !== 'sp' || over || !W || W.winner >= 0 || W.tick < 100 || W.tick === savedTick) return false;
+  try {
+    const at = Date.now(), info = { at, tick: W.tick, map: W.map, diff: soloDiff };
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ info, world: Sim.save(W), expl: bits(expl), ghosts: Array.from(ghosts.values()), groups, view: { x: R.view.x, z: R.view.z, zoom: R.view.zoom } }));
+    saveInfo = info; savedTick = W.tick; return true;
+  } catch (e) { return false; }   // storage is off or full: the game goes on without a save
+}
+function dropSave() { saveInfo = null; try { localStorage.removeItem(SAVE_KEY); } catch (e) { } showSave(); }
+function readSave() { try { const t = localStorage.getItem(SAVE_KEY); return t ? JSON.parse(t) : null; } catch (e) { return null; } }
+function showSave() {
+  const b = $('bCont'), i = saveInfo; b.hidden = !i; if (!i) return;
+  const t = i.tick / Sim.TPS, m = Math.round((Date.now() - i.at) / 60000), ago = m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : new Date(i.at).toLocaleDateString();
+  $('bContS').textContent = (DIFFN[i.diff] || 'Standard') + ' on ' + (Sim.MAPN[i.map] || 'a map') + ' · ' + Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0') + ' played · saved ' + ago;
+}
+/* Back into the saved game, paused, so nothing happens before the player has looked around. */
+function continueGame() {
+  const s = readSave(); let w = null;
+  try { w = Sim.load(s.world); if (w.n !== 2 || w.winner >= 0) w = null; } catch (e) { w = null; }
+  if (!w) { dropSave(); showMsgMenu('That saved game could not be opened, so it was removed.'); return; }
+  initAudio();
+  newGame({ mode: 'sp', seed: w.seed, map: w.map, diff: s.info && DIFFN[s.info.diff] ? s.info.diff : 'normal', world: w });
+  try {
+    if (typeof s.expl === 'string' && s.expl.length === N) for (let i = 0; i < N; i++) if (s.expl[i] === '1') expl[i] = 1;
+    for (const g of s.ghosts || []) if (g && BD[g.k]) ghosts.set(g.id, g);
+    groups = s.groups && typeof s.groups === 'object' ? s.groups : {};
+    if (s.view && isFinite(s.view.x) && isFinite(s.view.z)) { R.view.zoom = clamp(+s.view.zoom || 1.55, .75, 2.6); R.view.x = s.view.x; R.view.z = s.view.z; clampCam(); }
+  } catch (e) { }
+  updateFog(); if (!paused) togglePause(); showMsg('Game loaded. Press P or Resume to go on.', 'ok');
+}
+function showMsgMenu(t) { $('saveNote').textContent = t || ''; $('saveNote').hidden = !t; }
 /* The menu's backdrop is a demo game on the layout in the map picture: the room's layout for a guest, otherwise the player's own pick.
    Random keeps Grassland behind it. */
 let demoSig = '';
@@ -178,11 +215,12 @@ function toMenu(panel) {
   if (net) { try { net.send({ t: 'bye' }); } catch (e) { } const n = net; net = null; setTimeout(() => { try { n.close(); } catch (e) { } }, 300); }
   closeNet(); clearChat(); netWait(''); startDemo(); showMenu(panel || 'mMain');
 }
-function showMenu(id) { for (const k of ['mMain', 'mLan', 'mOnline', 'mLobby', 'mHow']) $(k).hidden = k !== id; syncBackdrop(); }
+function showMenu(id) { showSave(); for (const k of ['mMain', 'mLan', 'mOnline', 'mLobby', 'mHow']) $(k).hidden = k !== id; syncBackdrop(); }
 function netWait(text, canEnd) { $('netWait').hidden = !text; if ($('netWaitT').textContent !== (text || '')) $('netWaitT').textContent = text || ''; $('bNetEnd').hidden = !canEnd; }
 function endGame(winner, title, sub) {
   if (over) return; over = true; lost = null; netWait('');
   if (demo) { setTimeout(() => { if (demo) startDemo(); }, 4000); return; }
+  if (mode === 'sp') dropSave();
   reveal = true; updateFog(); placing = null; cmdMode = null;
   const won = winner >= 0 && winner === myTeam(), P = W.players, t = W.tick / Sim.TPS;
   $('endT').textContent = title || (won ? 'Victory' : 'Defeat');
@@ -223,6 +261,7 @@ function stepSim() {
   if (W.events.length) { for (const ev of W.events) onEvent(ev); if (mode === 'host') netEv.push(...W.events); W.events.length = 0; }
   if (W.tchg.length) { for (const c of W.tchg) R.tile(c[0], c[1]); if (mode === 'host') netTc.push(...W.tchg); W.tchg.length = 0; }
   if (W.tick % 5 === 0) updateFog();
+  if (mode === 'sp' && W.tick % 400 === 0) saveGame();
   // A snapshot every tick on a local link and every other tick over the internet; always on the tick the game ends, since the host stops stepping then.
   if (mode === 'host' && (W.tick % snapEvery === 0 || W.winner >= 0)) { if (net && net.ready()) { const s = Sim.snapshot(W); s.t = 'snap'; s.ev = netEv; s.tc = netTc; net.send(s); } netEv = []; netTc = []; }
   if (!demo && W.n > 2) fallNews();   // here too, so a host tab in the background still says so
@@ -289,27 +328,29 @@ function resTileAt(px, py) {
 function selEnts() { const out = []; for (const id of sel) { const e = W.ents.get(id); if (e) out.push(e); } return out; }
 function setSel(ids, quiet) { sel = ids.slice(0, 60); selSet = new Set(sel); placing = null; cmdMode = null; if (!quiet && sel.length) sfx('sel'); updateHud(true); }
 function mark(x, y, hex) { R.mark(x, y, hex); }
-function smart(px, py, alt) {
+/* Right-click: the order that fits what is under the pointer. With Shift (q) it is queued after the units' current orders. */
+function smart(px, py, alt, shift) {
+  const q = shift ? 1 : 0;
   const es = selEnts().filter(e => e.o === me); if (!es.length) return;
   const g = R.toGround(px, py), wx = g.x, wy = g.z, us = es.filter(e => e.u);
   if (!us.length) { let any = false; for (const b of es) if (BD[b.k].train) { issue({ c: 'rally', b: b.id, x: wx | 0, y: wy | 0 }); any = true; } if (any) { mark(wx, wy, 0xffffff); sfx('ack'); } return; }
   const ids = us.map(e => e.id), vids = us.filter(e => e.k === 'vil').map(e => e.id), mids = us.filter(e => e.k !== 'vil').map(e => e.id);
   const t = pickAt(px, py); sfx('ack');
-  if (t && foe(t.o)) { issue({ c: 'attack', ids, t: t.id }); mark(t.x, t.y, 0xff5a4a); return; }
+  if (t && foe(t.o)) { issue({ c: 'attack', ids, t: t.id, q }); mark(t.x, t.y, 0xff5a4a); return; }
   const kids = us.filter(e => e.k === 'monk').map(e => e.id);
-  if (t && t.u && kids.length && t.hp < maxHp(t)) { issue({ c: 'heal', ids: kids, t: t.id }); const rest = ids.filter(i => kids.indexOf(i) < 0); if (rest.length) issue({ c: 'move', ids: rest, x: wx | 0, y: wy | 0 }); mark(t.x, t.y, 0x8fe0a8); return; }
+  if (t && t.u && kids.length && t.hp < maxHp(t)) { issue({ c: 'heal', ids: kids, t: t.id }); const rest = ids.filter(i => kids.indexOf(i) < 0); if (rest.length) issue({ c: 'move', ids: rest, x: wx | 0, y: wy | 0, q }); mark(t.x, t.y, 0x8fe0a8); return; }
   if (t && !t.u && vids.length && alt && t.o === me && t.done && Sim.GAR[t.k]) { issue({ c: 'garrison', ids: vids, b: t.id }); mark(t.x, t.y, 0xf2c94c); return; }
   if (t && !t.u && vids.length && t.o === me) {
-    if (!t.done || t.hp < BD[t.k].hp) issue({ c: 'assist', ids: vids, b: t.id });
-    else if (t.k === 'farm') issue({ c: 'gather', ids: vids, b: t.id });
+    if (!t.done || t.hp < BD[t.k].hp) issue({ c: 'assist', ids: vids, b: t.id, q });
+    else if (t.k === 'farm') issue({ c: 'gather', ids: vids, b: t.id, q });
     else if (BD[t.k].drop) issue({ c: 'ret', ids: vids });
-    else issue({ c: 'move', ids: vids, x: wx | 0, y: wy | 0 });
-    if (mids.length) issue({ c: 'move', ids: mids, x: wx | 0, y: wy | 0 });
+    else issue({ c: 'move', ids: vids, x: wx | 0, y: wy | 0, q });
+    if (mids.length) issue({ c: 'move', ids: mids, x: wx | 0, y: wy | 0, q });
     mark(t.x, t.y, 0xf2c94c); return;
   }
   const rt = vids.length ? resTileAt(px, py) : null;
-  if (rt) { issue({ c: 'gather', ids: vids, tx: rt[0], ty: rt[1] }); if (mids.length) issue({ c: 'move', ids: mids, x: wx | 0, y: wy | 0 }); mark(rt[0] * TS + 16, rt[1] * TS + 16, 0xf2c94c); return; }
-  issue({ c: 'move', ids, x: wx | 0, y: wy | 0 }); mark(wx, wy, 0x7dd56f);
+  if (rt) { issue({ c: 'gather', ids: vids, tx: rt[0], ty: rt[1], q }); if (mids.length) issue({ c: 'move', ids: mids, x: wx | 0, y: wy | 0, q }); mark(rt[0] * TS + 16, rt[1] * TS + 16, 0xf2c94c); return; }
+  issue({ c: 'move', ids, x: wx | 0, y: wy | 0, q }); mark(wx, wy, 0x7dd56f);
 }
 function onScreenEnt(e) { const p = R.toScreen(e.x, e.y, 10); return p.x > 0 && p.x < innerWidth && p.y > HUD_TOP && p.y < innerHeight - HUD_BOT; }
 function clickSelect(shift) {
@@ -336,10 +377,18 @@ function tryPlace(keep) {
   if (!vids.length) { placing = null; return; }
   if (!placeOk(k, t[0], t[1])) { showMsg('You cannot build there', ''); sfx('err'); return; }
   if (!afford(d.cost)) { showMsg(lacking(d.cost), ''); sfx('err'); return; }
-  issue({ c: 'build', k, ids: vids, tx: t[0], ty: t[1] }); sfx('ack');
-  if (!keep) placing = null; cmdSig = '';
+  issue({ c: 'build', k, ids: vids, tx: t[0], ty: t[1], q: keep || placing.n ? 1 : 0 }); sfx('ack');   // with Shift they are built in the order placed
+  if (!keep) placing = null; else placing.n = 1; cmdSig = '';
 }
 function techSlot(b, tk) { const T = Sim.TECH[tk]; return { t: 'research', k: tk, b: b.id, name: (tk === 'castle' ? 'Advance to the ' : 'Research ') + T.n, cost: T.cost, desc: tk === 'castle' ? CASTLE_DESC : T.eff, why: Sim.techBlock(W, me, tk), ic: icOf(tk, me) }; }
+const STANCE = [
+  { slot: 4, ic: 'ic-st-0', desc: 'Goes after enemies in sight, up to about 10 tiles, then walks back to its place.' },
+  { slot: 6, ic: 'ic-st-1', desc: 'Fights enemies that come close, up to about 5 tiles away, then walks back to its place.' },
+  { slot: 5, ic: 'ic-st-2', desc: 'Holds its ground: fights only what it can reach without taking a step.' }];
+const isSoldier = e => e.u && e.k !== 'vil' && e.k !== 'monk';
+/* The stance the selected soldiers share, or -1 when they differ. */
+function stanceOf(us) { let st = -2; for (const e of us) if (isSoldier(e)) { const v = e.stn | 0; if (st === -2) st = v; else if (st !== v) return -1; } return st; }
+function stanceSlots(S, us) { if (!us.some(isSoldier)) return; const cur = stanceOf(us); STANCE.forEach((s, i) => S[s.slot] = { t: 'stance', k: i, name: Sim.STANCES[i] + ' stance', desc: s.desc + ' Direct orders are always followed.', ic: s.ic, on: cur === i }); }
 function slots() {
   const S = []; if (!W || demo || over) return S; const es = selEnts(); if (!es.length || es[0].o !== me) return S;
   const us = es.filter(e => e.u), P = W.players[me];
@@ -347,6 +396,7 @@ function slots() {
     if (P.out) { if (us.some(e => e.k !== 'monk' && e.k !== 'vil')) S[0] = { t: 'amove', k: '', name: 'Attack-move', desc: 'Then click the ground: the units go there and fight anything on the way.', ic: 'ic-amove' }; }
     else if (us.every(e => e.k === 'vil')) BUILDS.forEach((k, i) => S[i] = { t: 'build', k, name: 'Build ' + BD[k].n, cost: BD[k].cost, desc: DESC[k], ic: 'ic-' + k + '-' + me, why: BD[k].age && P.age < BD[k].age ? 'Requires the Castle Age' : '' });
     else if (us.some(e => e.k !== 'monk')) S[0] = { t: 'amove', k: '', name: 'Attack-move', desc: 'Then click the ground: the units go there and fight anything on the way.', ic: 'ic-amove' };
+    stanceSlots(S, us);
     S[11] = { t: 'stop', k: '', name: 'Stop', desc: 'Drop the current order.', ic: 'ic-stop' };
   } else {
     const b = es[0];
@@ -370,6 +420,7 @@ function runSlot(s) {
   else if (s.t === 'train') { let best = null; for (const b of selEnts()) if (!b.u && b.o === me && b.done && (BD[b.k].train || []).indexOf(s.k) >= 0 && (!best || b.q.length < best.q.length)) best = b; if (best) { if (!afford(s.cost)) { showMsg(lacking(s.cost), ''); sfx('err'); } else { issue({ c: 'train', b: best.id, u: s.k }); sfx('sel'); } } }
   else if (s.t === 'research') { if (!afford(s.cost)) { showMsg(lacking(s.cost), ''); sfx('err'); } else { issue({ c: 'research', b: s.b, t: s.k }); sfx('sel'); } }
   else if (s.t === 'amove') { cmdMode = 'amove'; placing = null; sfx('sel'); }
+  else if (s.t === 'stance') { issue({ c: 'stance', ids: sel, s: s.k }); if (mode === 'guest') for (const e of selEnts()) if (isSoldier(e) && e.o === me) e.stn = s.k; sfx('sel'); }
   else if (s.t === 'stop') { issue({ c: 'stop', ids: sel }); sfx('ack'); }
   else if (s.t === 'del') { issue({ c: 'del', ids: sel }); setSel([], true); }
   else if (s.t === 'bell' || s.t === 'clear') { toggleBell(); }
@@ -396,6 +447,7 @@ function drawOverlay() {
     c.fillStyle = 'rgba(0,0,0,.72)'; c.fillRect(p.x - w / 2 - 1, p.y - 1, w + 2, 5);
     c.fillStyle = f > .6 ? '#74c365' : f > .3 ? '#e8b84a' : '#e2574c'; c.fillRect(p.x - w / 2, p.y, w * Math.max(0, f), 3);
   }
+  drawQueues(c, zs);
   if (placing && !over) {
     const d = BD[placing.k], t = placeTile(), ok = placeOk(placing.k, t[0], t[1]);
     const pts = [[t[0], t[1]], [t[0] + d.w, t[1]], [t[0] + d.w, t[1] + d.h], [t[0], t[1] + d.h]].map(q => R.toScreen(q[0] * TS, q[1] * TS, 0));
@@ -404,6 +456,22 @@ function drawOverlay() {
   }
   if (mouse.down && mouse.drag) { const bx = Math.min(mouse.sx, mouse.x), by = Math.min(mouse.sy, mouse.y), bw = Math.abs(mouse.x - mouse.sx), bh = Math.abs(mouse.y - mouse.sy); c.fillStyle = 'rgba(255,255,255,.08)'; c.fillRect(bx, by, bw, bh); c.strokeStyle = 'rgba(255,255,255,.9)'; c.lineWidth = 1; c.strokeRect(bx + .5, by + .5, bw, bh); }
   drawPings(c, zs);
+}
+/* Queued orders of the selected units: a dashed line through each stop, numbered. Units with the same kind of route are drawn as one, from their middle. */
+const QCOL = ['#a8ec9a', '#ff8a7a', '#f6d27a'];
+function drawQueues(c, zs) {
+  const routes = new Map();
+  for (const id of sel) {
+    const e = W.ents.get(id); if (!e || !e.u || e.o !== me || e.gar) continue; const p = Sim.waypoints(W, e); if (!p || p.length < 3) continue;
+    let k = ''; for (let i = 0; i < p.length; i += 3) k += p[i + 2]; let g = routes.get(k); if (!g) routes.set(k, g = { n: 0, x: 0, y: 0, p: new Array(p.length).fill(0) });
+    g.n++; g.x += ix(e); g.y += iz(e); for (let i = 0; i < p.length; i++) g.p[i] += p[i];
+  }
+  for (const g of routes.values()) {
+    let a = R.toScreen(g.x / g.n, g.y / g.n, 0); c.lineWidth = 1.6; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = '700 ' + Math.round(11 * zs) + 'px "Alegreya Sans", system-ui, sans-serif';
+    const stops = []; for (let i = 0; i < g.p.length; i += 3) stops.push([R.toScreen(g.p[i] / g.n, g.p[i + 1] / g.n, 0), QCOL[Math.round(g.p[i + 2] / g.n)] || QCOL[0]]);
+    c.setLineDash([6, 5]); for (const [b, col] of stops) { c.strokeStyle = col; c.globalAlpha = .8; line(c, a.x, a.y, b.x, b.y); a = b; } c.setLineDash([]); c.globalAlpha = 1;
+    stops.forEach(([b, col], i) => { c.fillStyle = 'rgba(12,9,6,.88)'; c.strokeStyle = col; c.beginPath(); c.arc(b.x, b.y, 8.5 * zs, 0, 6.2832); c.fill(); c.stroke(); c.fillStyle = col; c.fillText(i + 1, b.x, b.y + .5); });
+  }
 }
 /* Map pings: rings on the ground in the pinger's colour, or an arrow at the edge of the view when the spot is off screen. */
 function drawPings(c, zs) {
@@ -467,7 +535,7 @@ function infoHTML() {
       const d = Sim.ust(W, e);
       if (e.k === 'monk') h += '<div class="faith">' + barHTML((e.faith == null ? 100 : e.faith) / 100, 'prog') + '</div><div class="stat">Faith <b>' + Math.floor(e.faith == null ? 100 : e.faith) + '</b> / 100' + ((e.faith == null ? 100 : e.faith) >= 100 ? ' · ready to convert' : ' · recovering') + '</div>';
       else h += '<div class="stat">Attack <b>' + d.atk + '</b> · Armour <b>' + d.ma + '/' + d.pa + '</b>' + (d.rng ? ' · Range <b>' + (d.rng / TS).toFixed(1) + '</b>' : '') + '</div>';
-      if (own) h += '<div class="stat">' + ACT[e.act || 0] + (e.carry ? ' · carrying ' + Sim.RNAME[e.ct] : '') + '</div>';
+      if (own) h += '<div class="stat">' + ACT[e.act || 0] + (e.carry ? ' · carrying ' + Sim.RNAME[e.ct] : '') + (isSoldier(e) ? ' · ' + Sim.STANCES[e.stn | 0] : '') + '</div>';
     }
     else if (!e.done) h += barHTML(e.prog || 0, 'prog') + '<div class="stat">Under construction, <b>' + Math.round((e.prog || 0) * 100) + '%</b></div>';
     else if (e.k === 'farm') h += (e.food > 0 ? barHTML(e.food / Sim.FARM_FOOD, 'prog') + '<div class="stat"><b>' + Math.ceil(e.food) + '</b> / ' + Sim.FARM_FOOD + ' food left</div>' : '<div class="stat"><b>Fallow.</b> Send a villager to reseed it for 40 wood.</div>');
@@ -509,11 +577,11 @@ function updateHud(force) {
   $('idleN').textContent = idleVils().length;
   const ih = infoHTML(); if (ih !== hudSig) { hudSig = ih; $('info').innerHTML = ensureIcons(ih); }
   const S = slots(); let sig = (placing ? placing.k : '') + (cmdMode || '') + '|';
-  for (let i = 0; i < 12; i++) { const s = S[i]; sig += s ? s.t + s.k + s.ic + (s.why ? 'x' : '') + (s.cost && !afford(s.cost) ? '0' : '1') + ',' : ','; }
+  for (let i = 0; i < 12; i++) { const s = S[i]; sig += s ? s.t + s.k + s.ic + (s.on ? '*' : '') + (s.why ? 'x' : '') + (s.cost && !afford(s.cost) ? '0' : '1') + ',' : ','; }
   $('bBell').hidden = !W.players[me].bell;
   if (sig !== cmdSig) {
     cmdSig = sig; let h = '';
-    for (let i = 0; i < 12; i++) { const s = S[i]; if (!s) { h += '<button class="cb empty" tabindex="-1"></button>'; continue; } const on = (s.t === 'build' && placing && placing.k === s.k) || (s.t === 'amove' && cmdMode === 'amove'); h += '<button class="cb ' + s.ic + ((s.cost && !afford(s.cost)) || s.why ? ' na' : '') + (on ? ' on' : '') + '" data-i="' + i + '" aria-label="' + esc(s.name) + '"><kbd>' + HOT[i] + '</kbd></button>'; }
+    for (let i = 0; i < 12; i++) { const s = S[i]; if (!s) { h += '<button class="cb empty" tabindex="-1"></button>'; continue; } const on = (s.t === 'build' && placing && placing.k === s.k) || (s.t === 'amove' && cmdMode === 'amove') || !!s.on; h += '<button class="cb ' + s.ic + ((s.cost && !afford(s.cost)) || s.why ? ' na' : '') + (on ? ' on' : '') + '" data-i="' + i + '" aria-label="' + esc(s.name) + '"><kbd>' + HOT[i] + '</kbd></button>'; }
     $('cmds').innerHTML = ensureIcons(h); $('tip').style.display = 'none';
   }
   if (!rdown && !panning) cv.style.cursor = placing || cmdMode ? 'crosshair' : 'default';
@@ -536,6 +604,11 @@ function makeIcons() {
   const add = (name, fn) => { const c = document.createElement('canvas'); c.width = c.height = 96; const x = c.getContext('2d'); fn(x); css += '.' + name + '{background-image:url(' + c.toDataURL() + ')}'; };
   add('ic-amove', x => { x.lineCap = 'round'; x.strokeStyle = '#e4e8ee'; x.lineWidth = 7; line(x, 26, 26, 70, 70); line(x, 70, 26, 26, 70); x.strokeStyle = '#d6ab4f'; x.lineWidth = 6; line(x, 20, 62, 34, 76); line(x, 76, 62, 62, 76); });
   add('ic-stop', x => { x.fillStyle = '#e2574c'; x.beginPath(); x.roundRect ? x.roundRect(28, 28, 40, 40, 6) : x.rect(28, 28, 40, 40); x.fill(); });
+  const shield = (x, col) => { x.fillStyle = col; x.beginPath(); x.moveTo(48, 18); x.quadraticCurveTo(62, 26, 74, 25); x.quadraticCurveTo(76, 60, 48, 78); x.quadraticCurveTo(20, 60, 22, 25); x.quadraticCurveTo(34, 26, 48, 18); x.fill(); x.strokeStyle = '#efe4c8'; x.lineWidth = 3.5; x.stroke(); };
+  const sword = (x, ang) => { x.save(); x.translate(48, 48); x.rotate(ang); x.fillStyle = '#e4e8ee'; x.beginPath(); x.moveTo(0, -34); x.lineTo(5, -26); x.lineTo(5, 14); x.lineTo(-5, 14); x.lineTo(-5, -26); x.fill(); x.fillStyle = '#d6ab4f'; x.fillRect(-13, 13, 26, 5); x.fillStyle = '#7a4a26'; x.fillRect(-3.5, 18, 7, 13); x.restore(); };
+  add('ic-st-0', x => { x.lineCap = 'round'; x.strokeStyle = '#e2574c'; x.lineWidth = 4; x.beginPath(); x.arc(48, 48, 36, 0, 6.2832); x.stroke(); sword(x, .7); });
+  add('ic-st-1', x => { shield(x, '#3a6aa8'); sword(x, 0); });
+  add('ic-st-2', x => { shield(x, '#5a5146'); x.fillStyle = '#efe4c8'; x.fillRect(32, 42, 32, 8); });
   add('ic-bell', x => { const g = x.createLinearGradient(30, 20, 66, 70); g.addColorStop(0, '#f6d27a'); g.addColorStop(1, '#a8741e'); x.fillStyle = g; x.beginPath(); x.moveTo(48, 18); x.bezierCurveTo(30, 18, 30, 40, 28, 58); x.lineTo(22, 66); x.lineTo(74, 66); x.lineTo(68, 58); x.bezierCurveTo(66, 40, 66, 18, 48, 18); x.fill(); x.fillStyle = '#6b4a14'; x.beginPath(); x.arc(48, 70, 6, 0, 7); x.fill(); x.strokeStyle = '#fbe6a6'; x.lineWidth = 3; x.beginPath(); x.moveTo(40, 26); x.quadraticCurveTo(35, 38, 35, 52); x.stroke(); });
   add('ic-clear', x => { x.fillStyle = '#74c365'; x.beginPath(); x.arc(48, 48, 26, 0, 7); x.fill(); x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = '#10200c'; x.lineWidth = 8; x.beginPath(); x.moveTo(35, 49); x.lineTo(45, 59); x.lineTo(63, 38); x.stroke(); });
   add('ic-release', x => { x.fillStyle = '#5b3d25'; x.fillRect(22, 22, 30, 52); x.fillStyle = '#231912'; x.fillRect(26, 26, 22, 48); x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = '#efe4c8'; x.lineWidth = 6; x.beginPath(); x.moveTo(44, 48); x.lineTo(76, 48); x.moveTo(65, 37); x.lineTo(76, 48); x.lineTo(65, 59); x.stroke(); });
@@ -597,7 +670,7 @@ cv.addEventListener('mousedown', e => {
   if (right) { if (placing || cmdMode) { placing = null; cmdMode = null; cmdSig = ''; updateHud(true); } else rdown = { x: e.clientX, y: e.clientY, vx: R.view.x, vz: R.view.z, moved: false, btn: e.button }; return; }
   if (e.button !== 0) return;
   if (placing) { tryPlace(e.shiftKey); updateHud(true); return; }
-  if (cmdMode === 'amove') { const ids = selEnts().filter(u => u.u && u.o === me).map(u => u.id), t = pickAt(mouse.x, mouse.y); if (t && foe(t.o)) issue({ c: 'attack', ids, t: t.id }); else issue({ c: 'amove', ids, x: mouse.wx | 0, y: mouse.wy | 0 }); mark(mouse.wx, mouse.wy, 0xff5a4a); sfx('ack'); cmdMode = null; cmdSig = ''; updateHud(true); return; }
+  if (cmdMode === 'amove') { const ids = selEnts().filter(u => u.u && u.o === me).map(u => u.id), t = pickAt(mouse.x, mouse.y); q = e.shiftKey ? 1 : 0; if (t && foe(t.o)) issue({ c: 'attack', ids, t: t.id, q }); else issue({ c: 'amove', ids, x: mouse.wx | 0, y: mouse.wy | 0, q }); mark(mouse.wx, mouse.wy, 0xff5a4a); sfx('ack'); if (!q) cmdMode = null; cmdSig = ''; updateHud(true); return; }
   mouse.down = true; mouse.sx = e.clientX; mouse.sy = e.clientY; mouse.drag = false;
 });
 window.addEventListener('mousemove', e => {
@@ -612,7 +685,7 @@ window.addEventListener('mousemove', e => {
   if (mmDrag) mmMove(e);
 });
 window.addEventListener('mouseup', e => {
-  if (rdown && e.button === rdown.btn) { const r = rdown; rdown = null; cv.style.cursor = placing || cmdMode ? 'crosshair' : 'default'; if (!r.moved && running && !demo && !over) smart(r.x, r.y, e.altKey); return; }
+  if (rdown && e.button === rdown.btn) { const r = rdown; rdown = null; cv.style.cursor = placing || cmdMode ? 'crosshair' : 'default'; if (!r.moved && running && !demo && !over) smart(r.x, r.y, e.altKey, e.shiftKey); return; }
   if (e.button === 1) panning = null; mmDrag = false; if (e.button !== 0) return;
   if (!mouse.down) return; mouse.down = false; if (mouse.drag) boxSelect(e.shiftKey); else clickSelect(e.shiftKey); mouse.drag = false;
 });
@@ -657,7 +730,7 @@ function mmMove(e) { const [x, z] = mmEvent(e); centerOn(x, z); refreshMouse(); 
 mm.addEventListener('mousedown', e => {
   if (demo) return; const [x, z] = mmEvent(e);
   if (e.button === 0 && e.altKey && !e.ctrlKey && pingable()) { sendPing(x, z); e.preventDefault(); return; }
-  if (e.button === 2 || e.ctrlKey) { const ids = selEnts().filter(u => u.u && u.o === me).map(u => u.id); if (ids.length) { issue({ c: 'move', ids, x: x | 0, y: z | 0 }); mark(x, z, 0x7dd56f); sfx('ack'); } }
+  if (e.button === 2 || e.ctrlKey) { const ids = selEnts().filter(u => u.u && u.o === me).map(u => u.id); if (ids.length) { issue({ c: 'move', ids, x: x | 0, y: z | 0, q: e.shiftKey ? 1 : 0 }); mark(x, z, 0x7dd56f); sfx('ack'); } }
   else if (e.button === 0) { mmDrag = true; mmMove(e); }
   e.preventDefault();
 });
@@ -670,7 +743,7 @@ $('info').addEventListener('mousedown', e => {
   if (q) { const b = selEnts()[0]; if (b) issue({ c: 'cancel', b: b.id, i: +q.dataset.cancel }); updateHud(true); }
   else if (p) setSel([+p.dataset.pick]);
 });
-function togglePause() { if (mode !== 'sp' || over) return; paused = !paused; $('pause').hidden = !paused; $('bPause').textContent = paused ? 'Resume' : 'Pause'; }
+function togglePause() { if (mode !== 'sp' || over) return; paused = !paused; if (paused) saveGame(); $('pause').hidden = !paused; $('bPause').textContent = paused ? 'Resume' : 'Pause'; }
 $('bIdle').addEventListener('click', nextIdle);
 $('bBell').addEventListener('click', toggleBell);
 $('bPause').addEventListener('click', togglePause);
@@ -690,12 +763,14 @@ function showDiffs() {
 }
 document.querySelectorAll('[data-diff]').forEach(b => b.addEventListener('click', () => { diffPick = DIFFN[b.dataset.diff] ? b.dataset.diff : 'normal'; try { localStorage.setItem('emberhold.diff', diffPick); } catch (e) { } showDiffs(); sfx('sel'); }));
 function startSolo() {
-  initAudio();
+  initAudio(); showMsgMenu('');
   const seed = seeds[mapPick];
   newGame({ mode: 'sp', seed, diff: diffPick, map: mapPick }); sfx('done');
   seeds[mapPick] = newSeed(); drawPreviews();
 }
 $('bPlay').addEventListener('click', startSolo);
+$('bCont').addEventListener('click', continueGame);
+{ const s = readSave(); if (s && s.info && s.info.tick > 0 && s.world) saveInfo = s.info; showSave(); }
 const inMainMenu = () => demo && !$('menu').hidden && !$('mMain').hidden && !inRoom();
 function showMaps() { document.querySelectorAll('[data-map]').forEach(b => { b.classList.toggle('on', b.dataset.map === mapPick); b.setAttribute('aria-pressed', b.dataset.map === mapPick); }); }
 
@@ -1082,7 +1157,8 @@ function netCheck(now) {
 }
 /* A host closing the tab takes the room with it, so tell the guest at once instead of leaving them waiting.
    A guest doesn't: the host keeps their seat for 90 s, so a reloaded tab can rejoin the match with the same code. */
-addEventListener('pagehide', () => { if (net && role === 'host') net.send({ t: 'bye' }); });
+addEventListener('pagehide', () => { saveGame(); if (net && role === 'host') net.send({ t: 'bye' }); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveGame(); });
 /* Hosts keep the game running while their tab is in the background, so the guest doesn't freeze. */
 let hidT = 0;
 try {
@@ -1150,7 +1226,7 @@ function boot() {
   $('boot').hidden = true; window.__booted = 1;
   requestAnimationFrame(frame);
 }
-window.__game = { get W() { return W; }, get vis() { return vis; }, get R() { return R; }, get net() { return net; }, get mode() { return mode; }, newGame, issue, centerOn, hold: v => { simHold = !!v; }, reveal: v => { reveal = !!v; updateFog(); }, advance: n => { for (let i = 0; i < n && !over; i++) stepSim(); }, state: () => ({ mode, me, over, sel, zoom: R.view.zoom, view: { x: R.view.x, z: R.view.z }, placing, paused }),
+window.__game = { get W() { return W; }, get vis() { return vis; }, get R() { return R; }, get net() { return net; }, get mode() { return mode; }, newGame, issue, centerOn, saveGame, continueGame, hold: v => { simHold = !!v; }, reveal: v => { reveal = !!v; updateFog(); }, advance: n => { for (let i = 0; i < n && !over; i++) stepSim(); }, state: () => ({ mode, me, over, sel, zoom: R.view.zoom, view: { x: R.view.x, z: R.view.z }, placing, paused }),
   room: () => ({ role, peerIn, names: names.slice(), lobbyMap, lobbySeed, seeds: Object.assign({}, seeds), demoSig, wantRematch: wantRematch.slice(), version: VER, rtt: net && net.rtt ? net.rtt() : null, snapEvery, snaps: snapN, playDelay: Math.round(play.delay), chat: chatLines.map(l => l.el.textContent), pings: mapPings.map(p => ({ o: p.o, x: p.x, y: p.y })) }) };
 setTimeout(boot, 30);
 })();

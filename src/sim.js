@@ -81,8 +81,13 @@ const DIFF = {
   hard:   { v: 24, vAge: 4, t0: 400, w0: 7, wg: 4, iv: 10, cap: 40, q: 2, gm: 1.15, age: 570,  smithV: 13, monks: 3, raid: 75,  res: 3, resGap: 35, smart: 1 },
 };
 
-function rng32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function rng32(a) { const f = function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; f.state = () => a; return f; }
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+
+/* Stances: how far a soldier follows an enemy it picked by itself (nobody ordered the attack) from the spot where it stood, before it gives up
+   and walks back. Aggressive 10 tiles, Defensive 5; Stand Ground never takes a step and fights only what it can reach from there.
+   An enemy it gave up on is left alone for IGNORE ticks unless it comes close, so a rider can't lead an army around the map. */
+const STANCES = ['Aggressive', 'Defensive', 'Stand Ground'], LEASH = [10 * TS, 5 * TS, 0], IGNORE = 8 * TPS, QMAX = 20;
 
 /* ---------- map ---------- */
 const MAPS = ['grass', 'forest', 'lakes', 'river'], MAPN = { grass: 'Grassland', forest: 'Black Forest', lakes: 'Lakes', river: 'River', random: 'Random' };
@@ -223,7 +228,7 @@ function mirror(seed, map, n) {
   return { seed, map: g.style, n, team: teamsFor(n), tick: 0, tiles: g.tiles, amt: null, occ: new Int32Array(N), ents: new Map(), players, winner: -1 };
 }
 function addUnit(w, k, o, x, y) {
-  const e = { id: w.nid++, k, o, u: 1, x, y, px: x, py: y, hp: w.players[o].st.u[k].hp, st: 'idle', act: 0, face: o ? Math.PI : 0, cd: 0, carry: 0, ct: 0, gr: -1, gx: 0, gy: 0, gb: 0, tgt: 0, path: null, pi: 0, gk: null, rp: 0, rpc: 0, part: false, bd: 0, bt: 0, am: null, dx: 0, dy: 0, anch: false, hit: -999, gs: 0, gar: 0, prev: null, faith: 100, cv: 0 };
+  const e = { id: w.nid++, k, o, u: 1, x, y, px: x, py: y, hp: w.players[o].st.u[k].hp, st: 'idle', act: 0, face: o ? Math.PI : 0, cd: 0, carry: 0, ct: 0, gr: -1, gx: 0, gy: 0, gb: 0, tgt: 0, path: null, pi: 0, gk: null, rp: 0, rpc: 0, part: false, bd: 0, bt: 0, am: null, dx: 0, dy: 0, anch: false, hit: -999, gs: 0, gar: 0, prev: null, faith: 100, cv: 0, stn: 0, post: null, auto: 0, ord: 0, ign: 0, ignT: 0, oq: null };
   w.ents.set(e.id, e); w.players[o].pop++; return e;
 }
 function addBld(w, k, o, tx, ty, done) {
@@ -359,8 +364,11 @@ function hurt(w, t, dm, src, so) {
   if (w.tick - P.alert > 160) { P.alert = w.tick; w.events.push({ e: 'alert', o: t.o, x: t.x | 0, y: t.y | 0 }); }
   if (t.hp <= 0) { kill(w, t, so); return; }
   if (t.u && t.k !== 'vil' && t.k !== 'monk' && src && src.u && w.ents.has(src.id)) {
-    if (t.st === 'idle') { t.st = 'atk'; t.tgt = src.id; t.gk = null; }
-    else if (t.st === 'atk' && t.tgt !== src.id) { const c = w.ents.get(t.tgt); if (c && !c.u && !BD[c.k].atk) { t.tgt = src.id; t.gk = null; } }
+    if (t.st === 'idle' || t.st === 'back') { if (mayFight(w, t, src)) engage(t, src); }
+    else if (t.st === 'atk' && t.tgt !== src.id) {
+      const c = w.ents.get(t.tgt);
+      if (c && !c.u && !BD[c.k].atk && mayFight(w, t, src)) { const was = t.auto ? 0 : t.tgt; engage(t, src); if (was) t.ord = was; }   // then back to the building it was told to attack
+    }
   }
 }
 function kill(w, t, by) {
@@ -418,13 +426,27 @@ function fire(w, e, t, d) {
     w.events.push({ e: 'arrow', x: e.x | 0, y: (e.y - (e.u ? 10 : 28)) | 0, tid: t.id, T: +T.toFixed(2), s: e.id });
   } else { hurt(w, t, dm, e, e.o); w.events.push({ e: 'hit', x: t.x | 0, y: t.y | 0, b: t.u ? 0 : 1 }); }
 }
+/* Distance from a unit to the edge of its target, and how close it must be to strike: the same measures approach() uses. */
+function gapTo(e, t) { const R = rectOf(t); return Math.hypot(clamp(e.x, R.x0, R.x1) - e.x, clamp(e.y, R.y0, R.y1) - e.y); }
+const reachOf = (d, t) => d.rng > 0 ? d.rng : 10 + (t.u ? UD[t.k].r : 0);
+const holds = e => e.stn === 2 && !e.am;
+/* May this soldier take on t by itself? Stand Ground: only within reach. Otherwise t must be near enough to the spot the soldier guards. */
+function mayFight(w, e, t) {
+  const d = w.players[e.o].st.u[e.k]; if (holds(e)) return gapTo(e, t) <= reachOf(d, t);
+  const L = (e.am ? LEASH[0] : LEASH[e.stn | 0]) + d.rng + (t.u ? 0 : BD[t.k].w * TS * .5), P = e.post;
+  return Math.hypot(t.x - (P ? P[0] : e.x), t.y - (P ? P[1] : e.y)) <= L;
+}
+/* Take on an enemy the soldier picked itself. The spot it stands on now is where it returns to, unless it is already away from one. */
+function engage(e, t) { if (!e.post) e.post = [e.x, e.y]; e.auto = 1; e.tgt = t.id; e.st = 'atk'; e.gk = null; e.path = null; }
 function acquire(w, e, rad, inclB) {
   let best = null, bd = rad * rad, bestB = null, bbd = bd;
+  const ign = w.tick < e.ignT ? e.ign : 0;
   for (const t of w.ents.values()) {
     if (!enemy(w, t.o, e.o) || (t.u && t.gar)) continue;
     const dx = t.x - e.x, dy = t.y - e.y, d2 = dx * dx + dy * dy;
-    if (t.u) { if (d2 < bd) { bd = d2; best = t; } }
-    else if (inclB && t.k !== 'wall' && t.k !== 'gate') { const s = BD[t.k].w * TS * 0.5, dd = Math.max(0, Math.sqrt(d2) - s); if (dd * dd < bbd) { bbd = dd * dd; bestB = t; } }
+    if (t.id === ign && d2 > (3.5 * TS) ** 2) continue;
+    if (t.u) { if (d2 < bd && mayFight(w, e, t)) { bd = d2; best = t; } }
+    else if (inclB && t.k !== 'wall' && t.k !== 'gate') { const s = BD[t.k].w * TS * 0.5, dd = Math.max(0, Math.sqrt(d2) - s); if (dd * dd < bbd && mayFight(w, e, t)) { bbd = dd * dd; bestB = t; } }
   }
   return best || bestB;
 }
@@ -437,7 +459,41 @@ function nearEnemyBld(w, e, rad) {
 /* ---------- units ---------- */
 function reset(w, e) {
   if (e.gb) { const f = w.ents.get(e.gb); if (f && f.worker === e.id) f.worker = 0; }
-  e.path = null; e.gk = null; e.am = null; e.tgt = 0; e.gb = 0; e.gr = -1; e.rp = 0; e.gs = 0; e.st = 'idle';
+  e.path = null; e.gk = null; e.am = null; e.tgt = 0; e.gb = 0; e.gr = -1; e.rp = 0; e.gs = 0; e.post = null; e.auto = 0; e.ord = 0; e.st = 'idle';
+}
+/* ---------- queued orders (Shift) ---------- */
+const queued = e => !!(e.oq && e.oq.length);
+/* Does the unit have something to finish before a queued order starts? Gathering has no end and a fight it picked itself doesn't count, so those give way at once. */
+const busy = e => queued(e) || e.st === 'move' || e.st === 'amove' || e.st === 'build' || e.st === 'conv' || (e.st === 'atk' && (!e.auto || !!e.am));
+/* Start one order for one unit. Orders name what they need (a point, a tile, an id), so they still make sense when their turn comes; one that no longer does is skipped. */
+function begin(w, e, o) {
+  reset(w, e);
+  if (o.c === 'move') { e.st = 'move'; e.dx = o.x; e.dy = o.y; e.gs = o.gs; }
+  else if (o.c === 'amove') { e.st = 'amove'; e.am = [o.x, o.y]; e.gs = o.gs; }
+  else if (o.c === 'attack') {
+    const t = w.ents.get(o.t); if (!t || !enemy(w, t.o, e.o)) return;
+    if (e.k !== 'monk') { e.st = 'atk'; e.tgt = t.id; } else if (t.u && t.k !== 'monk' && e.faith >= 100) { e.st = 'conv'; e.tgt = t.id; e.cv = 0; }
+  } else if (o.c === 'build') {
+    const b = w.ents.get(o.b); if (b && !b.u && b.o === e.o) { e.st = 'build'; e.tgt = b.id; }
+  } else if (o.c === 'gather') {
+    if (o.b) { const f = w.ents.get(o.b); if (!f || f.o !== e.o || f.k !== 'farm') return; e.gb = f.id; }
+    else { e.gx = o.gx; e.gy = o.gy; }
+    e.st = 'gather'; e.gr = o.gr; if (e.ct !== o.gr) e.carry = 0; e.ct = o.gr;
+  }
+}
+/* Give a unit an order now, or after what it is doing. Nothing can follow gathering, so a later order takes its place in the queue. */
+function give(w, e, o, q) {
+  if (!q || !busy(e)) { e.oq = null; begin(w, e, o); return; }
+  if (!e.oq) e.oq = []; if (e.oq.length && e.oq[e.oq.length - 1].c === 'gather') e.oq.pop();
+  if (e.oq.length < QMAX) e.oq.push(o);
+}
+/* Where a unit with queued orders will go: [x, y, kind, ...] with kind 0 move, 1 fight, 2 work. The guest's copy comes in the snapshot. */
+function waypoints(w, e) {
+  if (e.wp !== undefined) return e.wp; if (!queued(e)) return null;
+  const out = [], put = (x, y, k) => out.push(Math.round(x), Math.round(y), k), at = (id, k) => { const t = w.ents.get(id); if (t) put(t.x, t.y, k); };
+  if (e.am) put(e.am[0], e.am[1], 1); else if (e.st === 'move') put(e.dx, e.dy, 0); else if (e.st === 'atk' || e.st === 'conv') at(e.tgt, 1); else if (e.st === 'build') at(e.tgt, 2);
+  for (const o of e.oq) { if (o.c === 'move' || o.c === 'amove') put(o.x, o.y, o.c === 'move' ? 0 : 1); else if (o.c === 'attack') at(o.t, 1); else if (o.b) at(o.b, 2); else put(o.gx * TS + 16, o.gy * TS + 16, 2); }
+  return out;
 }
 function findRes(w, cx, cy, type, maxR) {
   let best = null, bd = 1e9;
@@ -466,6 +522,7 @@ function freeFarm(w, e) {
   }
   return best;
 }
+const othersOn = (w, b, e) => { for (const v of w.ents.values()) if (v.u && v.id !== e.id && v.o === e.o && v.st === 'build' && v.tgt === b.id) return true; return false; };
 /* An exhausted farm sows itself again for 40 wood, if the owner has it. */
 function reseed(w, f) {
   const R = w.players[f.o].res; if (R[1] < RESEED[1]) return false;
@@ -535,14 +592,19 @@ function nearestDrop(w, e) {
   return best;
 }
 function nextBuild(w, e) {
+  if (queued(e)) { reset(w, e); return; }
   let best = null, bd = (12 * TS) ** 2;
   for (const b of w.ents.values()) { if (b.u || b.o !== e.o || b.done) continue; const d = (b.x - e.x) ** 2 + (b.y - e.y) ** 2; if (d < bd) { bd = d; best = b; } }
   if (best) { e.tgt = best.id; e.gk = null; e.path = null; } else reset(w, e);
 }
 function afterTarget(w, e) {
   e.tgt = 0; e.gk = null; e.path = null;
-  if (e.am) { e.st = 'amove'; return; }
-  if (e.k !== 'vil' && e.k !== 'monk') { const t = acquire(w, e, w.players[e.o].st.u[e.k].los * TS + 16, true); if (t) { e.tgt = t.id; e.st = 'atk'; return; } }
+  if (e.ord) { const o = w.ents.get(e.ord); e.ord = 0; if (o && enemy(w, o.o, e.o)) { e.tgt = o.id; e.st = 'atk'; e.auto = 0; e.post = null; return; } }
+  if (e.am) { e.st = 'amove'; e.auto = 0; e.post = null; return; }
+  if (e.k !== 'vil' && e.k !== 'monk' && !queued(e)) {
+    const t = acquire(w, e, w.players[e.o].st.u[e.k].los * TS + 16, true); if (t) { engage(e, t); return; }
+    const P = e.post; if (P && e.stn !== 2 && Math.hypot(P[0] - e.x, P[1] - e.y) > 24) { e.st = 'back'; e.auto = 0; return; }
+  }
   reset(w, e);
 }
 /* ---------- monks ---------- */
@@ -555,7 +617,7 @@ function hurtFriend(w, e, rad) {
 /* A converted unit simply changes sides where it stands. */
 function convert(w, t, m) {
   const from = t.o, to = m.o, Pf = w.players[from], Pt = w.players[to];
-  reset(w, t); t.prev = null; t.cd = 0; t.cv = 0;
+  reset(w, t); t.prev = null; t.oq = null; t.cd = 0; t.cv = 0;
   Pf.pop--; Pf.lost++; Pt.pop++; Pt.kills++;
   t.o = to; t.hp = Math.min(t.hp, Pt.st.u[t.k].hp); t.hit = w.tick;
   m.faith = 0; m.cv = 0; reset(w, m);
@@ -594,9 +656,15 @@ function unitTick(w, e) {
       break;
     }
     case 'idle':
+      if (queued(e)) { begin(w, e, e.oq.shift()); e.act = 1; break; }
       if (e.k === 'monk') { if ((w.tick + e.id) % 8 === 0) { const t = hurtFriend(w, e, d.los * TS); if (t) { e.st = 'heal'; e.tgt = t.id; e.gk = null; } } }
-      else if (e.k !== 'vil' && (w.tick + e.id) % 6 === 0) { const t = acquire(w, e, d.los * TS + 16, true); if (t) { e.tgt = t.id; e.st = 'atk'; e.gk = null; } }
+      else if (e.k !== 'vil' && (w.tick + e.id) % 6 === 0) { const t = acquire(w, e, d.los * TS + 16, true); if (t) engage(e, t); }
       break;
+    case 'back': {   // to the spot it left to chase someone
+      if ((w.tick + e.id) % 6 === 0) { const t = acquire(w, e, d.los * TS + 16, true); if (t) { engage(e, t); break; } }
+      const P = e.post; if (!P || approach(w, e, { x0: P[0], y0: P[1], x1: P[0], y1: P[1] }, 2, 'm' + P[0] + ',' + P[1], 0)) reset(w, e);
+      break;
+    }
     case 'heal': {
       const t = w.ents.get(e.tgt);
       if (!t || !t.u || enemy(w, t.o, e.o) || t.gar || t.hp >= w.players[t.o].st.u[t.k].hp) { reset(w, e); const n = hurtFriend(w, e, d.los * TS); if (n) { e.st = 'heal'; e.tgt = n.id; } break; }
@@ -621,7 +689,7 @@ function unitTick(w, e) {
       if (r) reset(w, e); break;
     }
     case 'amove': {
-      if (e.k !== 'monk' && (w.tick + e.id) % 6 === 0) { const t = acquire(w, e, d.los * TS + 16, true); if (t) { e.tgt = t.id; e.st = 'atk'; e.gk = null; e.path = null; break; } }
+      if (e.k !== 'monk' && (w.tick + e.id) % 6 === 0) { const t = acquire(w, e, d.los * TS + 16, true); if (t) { engage(e, t); break; } }
       const r = approach(w, e, { x0: e.am[0], y0: e.am[1], x1: e.am[0], y1: e.am[1] }, 3, 'm' + e.am[0] + ',' + e.am[1], 0);
       if (r === 1) reset(w, e);
       else if (r === 2) { const t = nearEnemyBld(w, e, 6 * TS); if (t) { e.tgt = t.id; e.st = 'atk'; e.gk = null; e.path = null; } else reset(w, e); }
@@ -630,16 +698,17 @@ function unitTick(w, e) {
     case 'atk': {
       const t = w.ents.get(e.tgt);
       if (!t || !enemy(w, t.o, e.o)) { afterTarget(w, e); break; }
-      const R = rectOf(t), reach = d.rng > 0 ? d.rng : 10 + (t.u ? UD[t.k].r : 0);
+      const R = rectOf(t), reach = reachOf(d, t);
+      if (e.auto && holds(e) && gapTo(e, t) > reach) { afterTarget(w, e); break; }
       const key = t.u ? 'a' + t.id + ':' + (Math.floor(t.x / TS) + Math.floor(t.y / TS) * MW) : 'a' + t.id;
       const r = approach(w, e, R, reach, key, t.u ? 0 : 1);
       if (r === 1) {
         e.act = 2; e.face = Math.atan2(t.y - e.y, t.x - e.x);
         if (e.cd <= 0) { e.cd = d.rof; fire(w, e, t, d); }
       } else if (r === 2) {
-        const o = nearEnemyBld(w, e, 4 * TS);
-        if (o && o.id !== e.tgt) { e.tgt = o.id; e.gk = null; e.path = null; } else { const am = e.am; e.am = null; afterTarget(w, e); if (e.st === 'idle' && am) e.am = null; }
-      }
+        const o = nearEnemyBld(w, e, 4 * TS); e.ign = e.tgt; e.ignT = w.tick + IGNORE;
+        if (o && o.id !== e.tgt) { e.tgt = o.id; e.gk = null; e.path = null; } else { if (e.am) { e.am = null; e.post = null; } afterTarget(w, e); }
+      } else if (e.auto && e.post && Math.hypot(e.x - e.post[0], e.y - e.post[1]) > (e.am ? LEASH[0] : LEASH[e.stn | 0]) + TS) { e.ign = e.tgt; e.ignT = w.tick + IGNORE; afterTarget(w, e); }   // far enough: let it go
       break;
     }
     case 'gather': {
@@ -694,7 +763,9 @@ function unitTick(w, e) {
       if (!b || b.o !== e.o) { nextBuild(w, e); break; }
       const bd = BD[b.k];
       if (b.done && b.hp >= bd.hp) {
-        if (b.k === 'farm' && !farmBusy(w, b, e)) { reset(w, e); e.st = 'gather'; e.gb = b.id; e.gr = 0; if (e.ct !== 0) e.carry = 0; e.ct = 0; }
+        // one builder stays to work a new farm; with more buildings queued, only if someone else is here to go on with them
+        const stay = b.k === 'farm' && !farmBusy(w, b, e) && (!queued(e) || (e.oq.every(o => o.c === 'build') && othersOn(w, b, e)));
+        if (stay) { give(w, e, { c: 'gather', b: b.id, gr: 0 }); b.worker = e.id; }
         else nextBuild(w, e);
         break;
       }
@@ -788,18 +859,18 @@ function cmd(w, p, c) {
   if (!c || !(p >= 0 && p < w.n)) return;
   if (w.players[p].out && (c.c === 'build' || c.c === 'assist' || c.c === 'train' || c.c === 'research' || c.c === 'bell')) { msg(w, p, 'Your Town Center has fallen: you can no longer build or train'); return; }
   const own = ids => (Array.isArray(ids) ? ids : []).map(i => w.ents.get(i)).filter(e => e && e.o === p);
-  const units = () => own(c.ids).filter(e => e.u && !e.gar).map(e => { e.prev = null; return e; });
+  const q = !!c.q, units = () => own(c.ids).filter(e => e.u && !e.gar).map(e => { e.prev = null; if (!q) e.oq = null; return e; });
   switch (c.c) {
     case 'move': case 'amove': {
       const us = units(); if (!us.length || !isFinite(c.x) || !isFinite(c.y)) return;
       const f = formation(w, p, us, c.x, c.y), m = matchSlots(us, f), gs = us.length > 1 ? Math.min(...us.map(e => UD[e.k].spd)) : 0;
-      us.forEach((e, i) => { if (e.gar) return; e.prev = null; reset(w, e); const q = f[m[i]]; if (c.c === 'move') { e.st = 'move'; e.dx = q[0]; e.dy = q[1]; } else { e.st = 'amove'; e.am = q; } e.gs = gs; });
+      us.forEach((e, i) => { const s = f[m[i]]; give(w, e, { c: c.c, x: s[0], y: s[1], gs }, q); });
       break;
     }
     case 'attack': {
       const t = w.ents.get(c.t); if (!t || !enemy(w, t.o, p)) return;
-      const us = units(), monks = us.filter(e => e.k === 'monk');
-      us.forEach(e => { if (e.k !== 'monk') { reset(w, e); e.st = 'atk'; e.tgt = t.id; } });
+      const us = units(), monks = us.filter(e => e.k === 'monk' && !(q && busy(e)));
+      us.forEach(e => { if (e.k !== 'monk' || (q && busy(e))) give(w, e, { c: 'attack', t: t.id }, q); });
       if (monks.length && t.u) {
         if (t.k === 'monk') { msg(w, p, 'Monks cannot convert other monks'); return; }
         const ready = monks.filter(m => m.faith >= 100);
@@ -821,12 +892,12 @@ function cmd(w, p, c) {
     }
     case 'gather': {
       const vs = units().filter(e => e.k === 'vil'); if (!vs.length) return;
-      if (c.b) { const f = w.ents.get(c.b); if (!f || f.o !== p || f.k !== 'farm') return; vs.forEach(e => { reset(w, e); e.st = 'gather'; e.gb = f.id; e.gr = 0; if (e.ct !== 0) e.carry = 0; e.ct = 0; }); return; }
+      if (c.b) { const f = w.ents.get(c.b); if (!f || f.o !== p || f.k !== 'farm') return; vs.forEach(e => give(w, e, { c: 'gather', b: f.id, gr: 0 }, q)); return; }
       const tx = c.tx | 0, ty = c.ty | 0; if (tx < 0 || ty < 0 || tx >= MW || ty >= MH) return;
       const type = w.tiles[ty * MW + tx], gr = RES_OF[type]; if (gr < 0) return;
       let list = resList(w, tx, ty, type, 3); if (!list.length) { const n = findRes(w, tx, ty, type, 10); if (!n) return; list = [n]; }
       const span = Math.min(list.length, Math.max(1, Math.ceil(vs.length / 1.5)));
-      vs.forEach((e, i) => { reset(w, e); const s = list[i % span]; e.st = 'gather'; e.gr = gr; e.gx = s[0]; e.gy = s[1]; if (e.ct !== gr) e.carry = 0; e.ct = gr; });
+      vs.forEach((e, i) => { const s = list[i % span]; give(w, e, { c: 'gather', gx: s[0], gy: s[1], gr }, q); });
       break;
     }
     case 'build': {
@@ -836,12 +907,12 @@ function cmd(w, p, c) {
       const tiles = (Array.isArray(c.tiles) && c.tiles.length ? c.tiles : [[c.tx, c.ty]]).slice(0, 80);
       let first = null;
       for (const t of tiles) { const tx = t[0] | 0, ty = t[1] | 0; if (!canPlace(w, c.k, tx, ty)) continue; if (!pay(w, p, d.cost)) break; const b = addBld(w, c.k, p, tx, ty, false); if (!first) first = b; }
-      if (first) vs.forEach(e => { reset(w, e); e.st = 'build'; e.tgt = first.id; });
+      if (first) vs.forEach(e => give(w, e, { c: 'build', b: first.id }, q));
       break;
     }
     case 'assist': {
       const b = w.ents.get(c.b); if (!b || b.u || b.o !== p) return;
-      units().filter(e => e.k === 'vil').forEach(e => { reset(w, e); e.st = 'build'; e.tgt = b.id; });
+      units().filter(e => e.k === 'vil').forEach(e => give(w, e, { c: 'build', b: b.id }, q));
       break;
     }
     case 'ret': units().filter(e => e.k === 'vil' && e.carry > 0).forEach(e => { const gr = e.gr, gx = e.gx, gy = e.gy; reset(w, e); e.st = 'return'; }); break;
@@ -859,6 +930,11 @@ function cmd(w, p, c) {
       break;
     }
     case 'rally': { const b = w.ents.get(c.b); if (!b || b.u || b.o !== p) return; b.rx = clamp(c.x | 0, 0, MW * TS - 1); b.ry = clamp(c.y | 0, 0, MH * TS - 1); break; }
+    case 'stance': {
+      const s = c.s | 0; if (s < 0 || s > 2) return;
+      own(c.ids).forEach(e => { if (!e.u || e.k === 'vil' || e.k === 'monk') return; e.stn = s; if (s === 2 && e.st === 'back') reset(w, e); });
+      break;
+    }
     case 'stop': units().forEach(e => reset(w, e)); break;
     case 'bell': if (!w.players[p].bell) ringBell(w, p); break;
     case 'clear': if (w.players[p].bell) allClear(w, p); break;
@@ -1130,7 +1206,11 @@ function step(w) {
 function snapshot(w) {
   const e = [];
   for (const x of w.ents.values()) {
-    if (x.u) e.push([x.id, UK.indexOf(x.k), x.o, Math.round(x.x), Math.round(x.y), Math.ceil(x.hp), x.act, Math.round(x.face * 100), (x.ct | 0) + (x.carry >= 1 ? 3 : 0), x.gar | 0, x.k === 'monk' ? x.faith | 0 : 100]);
+    if (x.u) {
+      const a = [x.id, UK.indexOf(x.k), x.o, Math.round(x.x), Math.round(x.y), Math.ceil(x.hp), x.act, Math.round(x.face * 100), (x.ct | 0) + (x.carry >= 1 ? 3 : 0), x.gar | 0, x.k === 'monk' ? x.faith | 0 : 100], wp = waypoints(w, x);
+      if (x.stn || wp) a.push(x.stn | 0); if (wp) a.push(wp);   // most units have neither, and their entries stay short
+      e.push(a);
+    }
     else e.push([x.id, 10 + BK.indexOf(x.k), x.o, x.tx, x.ty, Math.ceil(x.hp), x.done ? 100 : Math.min(99, Math.floor(x.prog * 100)), x.q.map(k => TECH[k] ? 100 + TECH[k].i : UK.indexOf(k)), Math.round(x.qt * 10) / 10, x.rx | 0, x.ry | 0, Math.ceil(x.food || 0), x.gar ? x.gar.length : 0]);
   }
   return { k: w.tick, pl: w.players.map(p => [p.res[0] | 0, p.res[1] | 0, p.res[2] | 0, p.pop, p.cap, p.kills, p.lost, p.razed, p.bell | 0, p.tech, p.age, (p.out | 0) + (p.gone ? 2 : 0)]), e, win: w.winner };
@@ -1142,7 +1222,7 @@ function applySnapshot(m, s, alpha) {
     if (a[1] < 10) {
       if (!e) { e = { id, k: UK[a[1]], o: a[2], u: 1, x: a[3], y: a[4], px: a[3], py: a[4] }; m.ents.set(id, e); }
       else { e.px += (e.x - e.px) * alpha; e.py += (e.y - e.py) * alpha; e.x = a[3]; e.y = a[4]; }
-      e.o = a[2]; e.hp = a[5]; e.act = a[6]; e.face = a[7] / 100; e.carry = a[8] >= 3 ? 1 : 0; e.ct = a[8] % 3; e.gar = a[9] || 0; e.faith = a[10] == null ? 100 : a[10];
+      e.o = a[2]; e.hp = a[5]; e.act = a[6]; e.face = a[7] / 100; e.carry = a[8] >= 3 ? 1 : 0; e.ct = a[8] % 3; e.gar = a[9] || 0; e.faith = a[10] == null ? 100 : a[10]; e.stn = a[11] | 0; e.wp = a[12] || null;
     } else {
       const k = BK[a[1] - 10], d = BD[k];
       if (!e) { e = { id, k, o: a[2], u: 0, tx: a[3], ty: a[4], x: (a[3] + d.w / 2) * TS, y: (a[4] + d.h / 2) * TS }; e.px = e.x; e.py = e.y; m.ents.set(id, e); }
@@ -1155,8 +1235,32 @@ function applySnapshot(m, s, alpha) {
   m.tick = s.k; m.winner = s.win;
 }
 
+/* ---------- saved games ---------- */
+/* The whole world as plain JSON. Loading it goes on exactly as the game would have, luck included. Everything that follows from the rest
+   (stats, which tiles are blocked) is worked out again on loading. */
+const SAVE = 1;
+function save(w) {
+  return { f: SAVE, seed: w.seed, map: w.map, n: w.n, tick: w.tick, nid: w.nid, winner: w.winner, r: w.r.state(), tiles: Array.from(w.tiles).join(''), amt: Array.from(w.amt),
+    ents: Array.from(w.ents.values()), players: w.players.map(P => Object.assign({}, P, { st: undefined })), proj: w.proj,
+    ais: w.ais.map(a => Object.assign({}, a, { D: Object.keys(DIFF).find(k => DIFF[k] === a.D) })) };
+}
+function load(s) {
+  if (typeof s === 'string') s = JSON.parse(s);
+  if (!s || s.f !== SAVE || (s.n !== 2 && s.n !== 4) || typeof s.tiles !== 'string' || s.tiles.length !== N || !Array.isArray(s.amt) || s.amt.length !== N || !Array.isArray(s.ents) || !Array.isArray(s.players) || s.players.length !== s.n) throw new Error('not a saved game');
+  const w = { seed: s.seed, map: s.map, n: s.n, team: teamsFor(s.n), tick: s.tick, tiles: Uint8Array.from(s.tiles, Number), amt: Float32Array.from(s.amt), occ: new Int32Array(N), blk: new Uint8Array(N), ents: new Map(), nid: s.nid, players: [], proj: s.proj || [], events: [], tchg: [], winner: s.winner, ais: [], pb: 0, r: rng32(s.r) };
+  for (let i = 0; i < N; i++) w.blk[i] = w.tiles[i] ? 1 : 0;
+  for (const P of s.players) w.players.push(Object.assign(newPlayer(), P, { st: calcStats(P.tech | 0) }));
+  for (const e of s.ents) {
+    if (!(e.u ? UD : BD)[e.k] || !(e.o >= 0 && e.o < s.n)) throw new Error('not a saved game');
+    w.ents.set(e.id, e); if (e.u) continue;
+    const d = BD[e.k]; for (let y = e.ty; y < e.ty + d.h; y++) for (let x = e.tx; x < e.tx + d.w; x++) { const i = y * MW + x; w.occ[i] = e.id; w.blk[i] = d.walk ? 0 : d.gate ? 2 + e.o : 1; }
+  }
+  for (const a of s.ais || []) { if (!DIFF[a.D]) throw new Error('not a saved game'); w.ais.push(Object.assign({}, a, { D: DIFF[a.D] })); }
+  return w;
+}
+
 const Sim = { TS, MW, MH, TPS, DT, MAXPOP, GRASS, TREE, GOLD, BERRY, WATER, RES_OF, UD, BD, UK, BK, RNAME, FARM_FOOD, RESEED, GAR, TC_ARROWS, TECH, TK, AGES, MAPS, MAPN, FAITH_T, CASTLE_REQ,
-  create, mirror, genMap, mapStyle, enemy, teamsFor, handOver, hasTC, step, cmd, canPlace, snapshot, applySnapshot, rng32, has, calcStats, techBlock, castleNeeds,
+  create, mirror, genMap, mapStyle, enemy, teamsFor, handOver, hasTC, step, cmd, canPlace, snapshot, applySnapshot, save, load, waypoints, STANCES, LEASH, rng32, has, calcStats, techBlock, castleNeeds,
   ust: (w, e) => w.players[e.o].st.u[e.k], bst: (w, e) => w.players[e.o].st.b[e.k], _addUnit: addUnit, _addBld: addBld };
 if (typeof module !== 'undefined' && module.exports) module.exports = Sim; else root.Sim = Sim;
 })(typeof window !== 'undefined' ? window : globalThis);

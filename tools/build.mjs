@@ -22,7 +22,9 @@ writeFileSync(join(root, 'index.html'), html);
 
 if (existsSync(join(root, 'src/server.js'))) {
   mkdirSync(join(root, 'server'), { recursive: true });
-  const srv = put(rd('src/server.js'), '"__PAGE__"', JSON.stringify(html));
+  // The server swaps these for its own copies, so the LAN page needs nothing from the internet.
+  for (const s of ['https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js', 'display=swap" rel="stylesheet">']) if (html.split(s).length !== 2) throw new Error('the LAN server expects exactly one ' + s);
+  const srv = put(put(rd('src/server.js'), '"__PAGE__"', JSON.stringify(html)), '"__THREE__"', JSON.stringify(rd('vendor/three-0.160.0.module.min.js')));
   writeFileSync(join(root, 'server/emberhold-server.js'), srv);
 }
 console.log('built index.html', (html.length / 1024).toFixed(0) + ' KB,', html.split('\n').length, 'lines;', CLIENT.length, 'client modules; version', version);

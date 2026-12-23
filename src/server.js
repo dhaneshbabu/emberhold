@@ -5,7 +5,12 @@
 'use strict';
 const http = require('http'), crypto = require('crypto'), os = require('os');
 const PORT = +(process.argv[2] || process.env.PORT || 8080);
-const PAGE = Buffer.from("__PAGE__".replace('<script>', '<script>window.LAN=1;</script><script>'));
+/* The page as the website serves it, except that everything it needs comes from this server, so a network without internet access is enough:
+   the 3D engine is embedded below, and the web fonts load without holding the page up (without them it uses the computer's own fonts). */
+const THREE = Buffer.from("__THREE__"), ENGINE = '/three-0.160.0.module.min.js';
+const PAGE = Buffer.from("__PAGE__".replace('<script>', '<script>window.LAN=1;</script><script>')
+  .replace('https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js', ENGINE)
+  .replace('display=swap" rel="stylesheet">', 'display=swap" rel="stylesheet" media="print" onload="this.media=\'all\'">'));
 const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 
 const urls = () => { const out = []; for (const list of Object.values(os.networkInterfaces())) for (const a of list || []) if (a.family === 'IPv4' && !a.internal) out.push('http://' + a.address + ':' + PORT); return out.length ? out : ['http://localhost:' + PORT]; };
@@ -13,6 +18,7 @@ const urls = () => { const out = []; for (const list of Object.values(os.network
 const server = http.createServer((req, res) => {
   const path = (req.url || '/').split('?')[0];
   if (req.method === 'GET' && (path === '/' || path === '/index.html')) { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(PAGE); return; }
+  if (req.method === 'GET' && path === ENGINE) { res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=31536000, immutable' }); res.end(THREE); return; }
   res.writeHead(404, { 'Content-Type': 'text/plain' }); res.end('Not found');
 });
 

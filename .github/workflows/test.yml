@@ -1,0 +1,27 @@
+# Runs on every push: the committed page and LAN server must match src/, and the simulation tests must pass.
+# The browser tests (tests/*.mjs) need Chrome and stay a manual step; see the README.
+name: tests
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: index.html and the LAN server are built from src/
+        run: |
+          node tools/build.mjs
+          git diff --exit-code --stat || { echo "::error::Run node tools/build.mjs and commit index.html and server/emberhold-server.js"; exit 1; }
+      - run: node tests/gameplay.cjs
+      - run: node tests/batch2.cjs
+      - run: node tests/orders.cjs
+      - run: node tests/save.cjs
+      - run: node tests/teams.cjs
+      - run: node tests/playback.cjs

@@ -105,6 +105,7 @@ body.demo .hud,body.demo #msgs{display:none !important}
 .big.play{margin-top:8px;font-size:19px;color:#f6edd2;background:linear-gradient(180deg,rgba(62,88,40,.96),rgba(40,60,26,.96));border-color:#7da35a;border-left-color:var(--ok)}
 .big.play:hover{background:linear-gradient(180deg,rgba(76,108,48,.98),rgba(50,74,32,.98));border-color:#a8d07e}
 .big.play small{font-size:14px;color:#d6e6c2}
+.big[hidden]{display:none}
 .maps{display:flex;gap:6px}
 .mapb{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;gap:4px;background:rgba(26,20,14,.92);border:1px solid #5c4a2e;border-radius:3px;padding:5px 3px 5px;font-weight:700;font-size:13.5px;line-height:1.15;color:#d8cdb2;text-align:center}
 .mapb span{white-space:nowrap}
@@ -231,6 +232,8 @@ body.demo #chat{bottom:20px}
     <h1>Emberhold</h1>
     <div id="mMain">
       <p class="lede">Gather, build, raise an army, and burn the enemy Town Center before they burn yours.</p>
+      <div class="choices"><button class="big go cont" id="bCont" hidden>Continue your game<small id="bContS"></small></button></div>
+      <p class="note" id="saveNote" hidden></p>
       <h2>Map</h2>
       <div class="maps" id="maps"><button class="mapb" data-map="random"><canvas class="pv" width="200" height="100" aria-hidden="true"></canvas><span>Random</span></button><button class="mapb" data-map="grass"><canvas class="pv" width="200" height="100" aria-hidden="true"></canvas><span>Grassland</span></button><button class="mapb" data-map="forest"><canvas class="pv" width="200" height="100" aria-hidden="true"></canvas><span>Black Forest</span></button><button class="mapb" data-map="lakes"><canvas class="pv" width="200" height="100" aria-hidden="true"></canvas><span>Lakes</span></button><button class="mapb" data-map="river"><canvas class="pv" width="200" height="100" aria-hidden="true"></canvas><span>River</span></button></div>
       <h2>Play against the computer</h2>
@@ -278,7 +281,10 @@ body.demo #chat{bottom:20px}
         <li><b>Left-click</b> selects. <b>Drag</b> a box to select several units. <b>Double-click</b> selects all of that type on screen.</li>
         <li><b>Right-click</b> gives the order that fits: move, gather, build, repair or attack. With a building selected it sets the gather point.</li>
         <li><b>Move the camera with the mouse:</b> hold the <b>right button and drag</b> the map, push the pointer against a screen edge, or click the map in the corner. Arrow keys work too. The <b>wheel</b> or a trackpad pinch zooms.</li>
-        <li>Select villagers to see what they can build. Hold <b>Shift</b> to place several of the same building.</li>
+        <li>Select villagers to see what they can build. Hold <b>Shift</b> to place several of the same building; they are built in that order.</li>
+        <li><b>Queue orders with Shift:</b> hold it while you right-click (or attack-move) and the units do one thing after another, such as build a house, then chop wood, or walk around an enemy tower. Numbered stops show the route.</li>
+        <li><b>Stances</b> for soldiers: <b>A</b> Aggressive chases about 10 tiles and comes back, <b>D</b> Defensive about 5, <b>S</b> Stand Ground never leaves its spot. Direct orders are always followed.</li>
+        <li><b>Your game is saved</b> in this browser as you play against the computer, also when you leave or reload the page. <b>Continue your game</b> on the menu picks it up. Only the latest game is kept.</li>
         <li><b>Q W E R / A S D F / Z X C V</b> press the matching button in the order grid.</li>
         <li><b>.</b> next idle villager · <b>H</b> Town Center · <b>Space</b> jump to selection or last alarm · <b>Ctrl+1–9</b> save a group, <b>1–9</b> recall it · <b>Delete</b> removes your own unit or building · <b>P</b> pause · <b>G</b> shows the frame rate.</li>
         <li><b>B</b> rings the town bell: villagers shelter in the Town Center and houses, and each one inside the Town Center adds an arrow. Press <b>B</b> again for all clear. <b>Option + right-click</b> a house or the Town Center shelters the selected villagers there.</li>

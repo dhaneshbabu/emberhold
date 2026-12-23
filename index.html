@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="emberhold-version" content="652bfc45">
+<meta name="emberhold-version" content="1f1ae826">
 <title>Emberhold Skirmish</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700;800&family=IM+Fell+English+SC&display=swap" rel="stylesheet">
@@ -105,6 +105,7 @@ body.demo .hud,body.demo #msgs{display:none !important}
 .big.play{margin-top:8px;font-size:19px;color:#f6edd2;background:linear-gradient(180deg,rgba(62,88,40,.96),rgba(40,60,26,.96));border-color:#7da35a;border-left-color:var(--ok)}
 .big.play:hover{background:linear-gradient(180deg,rgba(76,108,48,.98),rgba(50,74,32,.98));border-color:#a8d07e}
 .big.play small{font-size:14px;color:#d6e6c2}
+.big[hidden]{display:none}
 .maps{display:flex;gap:6px}
 .mapb{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;gap:4px;background:rgba(26,20,14,.92);border:1px solid #5c4a2e;border-radius:3px;padding:5px 3px 5px;font-weight:700;font-size:13.5px;line-height:1.15;color:#d8cdb2;text-align:center}
 .mapb span{white-space:nowrap}
@@ -231,6 +232,8 @@ body.demo #chat{bottom:20px}
     <h1>Emberhold</h1>
     <div id="mMain">
       <p class="lede">Gather, build, raise an army, and burn the enemy Town Center before they burn yours.</p>
+      <div class="choices"><button class="big go cont" id="bCont" hidden>Continue your game<small id="bContS"></small></button></div>
+      <p class="note" id="saveNote" hidden></p>
       <h2>Map</h2>
       <div class="maps" id="maps"><button class="mapb" data-map="random"><canvas class="pv" width="200" height="100" aria-hidden="true"></canvas><span>Random</span></button><button class="mapb" data-map="grass"><canvas class="pv" width="200" height="100" aria-hidden="true"></canvas><span>Grassland</span></button><button class="mapb" data-map="forest"><canvas class="pv" width="200" height="100" aria-hidden="true"></canvas><span>Black Forest</span></button><button class="mapb" data-map="lakes"><canvas class="pv" width="200" height="100" aria-hidden="true"></canvas><span>Lakes</span></button><button class="mapb" data-map="river"><canvas class="pv" width="200" height="100" aria-hidden="true"></canvas><span>River</span></button></div>
       <h2>Play against the computer</h2>
@@ -278,7 +281,10 @@ body.demo #chat{bottom:20px}
         <li><b>Left-click</b> selects. <b>Drag</b> a box to select several units. <b>Double-click</b> selects all of that type on screen.</li>
         <li><b>Right-click</b> gives the order that fits: move, gather, build, repair or attack. With a building selected it sets the gather point.</li>
         <li><b>Move the camera with the mouse:</b> hold the <b>right button and drag</b> the map, push the pointer against a screen edge, or click the map in the corner. Arrow keys work too. The <b>wheel</b> or a trackpad pinch zooms.</li>
-        <li>Select villagers to see what they can build. Hold <b>Shift</b> to place several of the same building.</li>
+        <li>Select villagers to see what they can build. Hold <b>Shift</b> to place several of the same building; they are built in that order.</li>
+        <li><b>Queue orders with Shift:</b> hold it while you right-click (or attack-move) and the units do one thing after another, such as build a house, then chop wood, or walk around an enemy tower. Numbered stops show the route.</li>
+        <li><b>Stances</b> for soldiers: <b>A</b> Aggressive chases about 10 tiles and comes back, <b>D</b> Defensive about 5, <b>S</b> Stand Ground never leaves its spot. Direct orders are always followed.</li>
+        <li><b>Your game is saved</b> in this browser as you play against the computer, also when you leave or reload the page. <b>Continue your game</b> on the menu picks it up. Only the latest game is kept.</li>
         <li><b>Q W E R / A S D F / Z X C V</b> press the matching button in the order grid.</li>
         <li><b>.</b> next idle villager · <b>H</b> Town Center · <b>Space</b> jump to selection or last alarm · <b>Ctrl+1–9</b> save a group, <b>1–9</b> recall it · <b>Delete</b> removes your own unit or building · <b>P</b> pause · <b>G</b> shows the frame rate.</li>
         <li><b>B</b> rings the town bell: villagers shelter in the Town Center and houses, and each one inside the Town Center adds an arrow. Press <b>B</b> again for all clear. <b>Option + right-click</b> a house or the Town Center shelters the selected villagers there.</li>
@@ -399,8 +405,13 @@ const DIFF = {
   hard:   { v: 24, vAge: 4, t0: 400, w0: 7, wg: 4, iv: 10, cap: 40, q: 2, gm: 1.15, age: 570,  smithV: 13, monks: 3, raid: 75,  res: 3, resGap: 35, smart: 1 },
 };
 
-function rng32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function rng32(a) { const f = function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; f.state = () => a; return f; }
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+
+/* Stances: how far a soldier follows an enemy it picked by itself (nobody ordered the attack) from the spot where it stood, before it gives up
+   and walks back. Aggressive 10 tiles, Defensive 5; Stand Ground never takes a step and fights only what it can reach from there.
+   An enemy it gave up on is left alone for IGNORE ticks unless it comes close, so a rider can't lead an army around the map. */
+const STANCES = ['Aggressive', 'Defensive', 'Stand Ground'], LEASH = [10 * TS, 5 * TS, 0], IGNORE = 8 * TPS, QMAX = 20;
 
 /* ---------- map ---------- */
 const MAPS = ['grass', 'forest', 'lakes', 'river'], MAPN = { grass: 'Grassland', forest: 'Black Forest', lakes: 'Lakes', river: 'River', random: 'Random' };
@@ -541,7 +552,7 @@ function mirror(seed, map, n) {
   return { seed, map: g.style, n, team: teamsFor(n), tick: 0, tiles: g.tiles, amt: null, occ: new Int32Array(N), ents: new Map(), players, winner: -1 };
 }
 function addUnit(w, k, o, x, y) {
-  const e = { id: w.nid++, k, o, u: 1, x, y, px: x, py: y, hp: w.players[o].st.u[k].hp, st: 'idle', act: 0, face: o ? Math.PI : 0, cd: 0, carry: 0, ct: 0, gr: -1, gx: 0, gy: 0, gb: 0, tgt: 0, path: null, pi: 0, gk: null, rp: 0, rpc: 0, part: false, bd: 0, bt: 0, am: null, dx: 0, dy: 0, anch: false, hit: -999, gs: 0, gar: 0, prev: null, faith: 100, cv: 0 };
+  const e = { id: w.nid++, k, o, u: 1, x, y, px: x, py: y, hp: w.players[o].st.u[k].hp, st: 'idle', act: 0, face: o ? Math.PI : 0, cd: 0, carry: 0, ct: 0, gr: -1, gx: 0, gy: 0, gb: 0, tgt: 0, path: null, pi: 0, gk: null, rp: 0, rpc: 0, part: false, bd: 0, bt: 0, am: null, dx: 0, dy: 0, anch: false, hit: -999, gs: 0, gar: 0, prev: null, faith: 100, cv: 0, stn: 0, post: null, auto: 0, ord: 0, ign: 0, ignT: 0, oq: null };
   w.ents.set(e.id, e); w.players[o].pop++; return e;
 }
 function addBld(w, k, o, tx, ty, done) {
@@ -677,8 +688,11 @@ function hurt(w, t, dm, src, so) {
   if (w.tick - P.alert > 160) { P.alert = w.tick; w.events.push({ e: 'alert', o: t.o, x: t.x | 0, y: t.y | 0 }); }
   if (t.hp <= 0) { kill(w, t, so); return; }
   if (t.u && t.k !== 'vil' && t.k !== 'monk' && src && src.u && w.ents.has(src.id)) {
-    if (t.st === 'idle') { t.st = 'atk'; t.tgt = src.id; t.gk = null; }
-    else if (t.st === 'atk' && t.tgt !== src.id) { const c = w.ents.get(t.tgt); if (c && !c.u && !BD[c.k].atk) { t.tgt = src.id; t.gk = null; } }
+    if (t.st === 'idle' || t.st === 'back') { if (mayFight(w, t, src)) engage(t, src); }
+    else if (t.st === 'atk' && t.tgt !== src.id) {
+      const c = w.ents.get(t.tgt);
+      if (c && !c.u && !BD[c.k].atk && mayFight(w, t, src)) { const was = t.auto ? 0 : t.tgt; engage(t, src); if (was) t.ord = was; }   // then back to the building it was told to attack
+    }
   }
 }
 function kill(w, t, by) {
@@ -736,13 +750,27 @@ function fire(w, e, t, d) {
     w.events.push({ e: 'arrow', x: e.x | 0, y: (e.y - (e.u ? 10 : 28)) | 0, tid: t.id, T: +T.toFixed(2), s: e.id });
   } else { hurt(w, t, dm, e, e.o); w.events.push({ e: 'hit', x: t.x | 0, y: t.y | 0, b: t.u ? 0 : 1 }); }
 }
+/* Distance from a unit to the edge of its target, and how close it must be to strike: the same measures approach() uses. */
+function gapTo(e, t) { const R = rectOf(t); return Math.hypot(clamp(e.x, R.x0, R.x1) - e.x, clamp(e.y, R.y0, R.y1) - e.y); }
+const reachOf = (d, t) => d.rng > 0 ? d.rng : 10 + (t.u ? UD[t.k].r : 0);
+const holds = e => e.stn === 2 && !e.am;
+/* May this soldier take on t by itself? Stand Ground: only within reach. Otherwise t must be near enough to the spot the soldier guards. */
+function mayFight(w, e, t) {
+  const d = w.players[e.o].st.u[e.k]; if (holds(e)) return gapTo(e, t) <= reachOf(d, t);
+  const L = (e.am ? LEASH[0] : LEASH[e.stn | 0]) + d.rng + (t.u ? 0 : BD[t.k].w * TS * .5), P = e.post;
+  return Math.hypot(t.x - (P ? P[0] : e.x), t.y - (P ? P[1] : e.y)) <= L;
+}
+/* Take on an enemy the soldier picked itself. The spot it stands on now is where it returns to, unless it is already away from one. */
+function engage(e, t) { if (!e.post) e.post = [e.x, e.y]; e.auto = 1; e.tgt = t.id; e.st = 'atk'; e.gk = null; e.path = null; }
 function acquire(w, e, rad, inclB) {
   let best = null, bd = rad * rad, bestB = null, bbd = bd;
+  const ign = w.tick < e.ignT ? e.ign : 0;
   for (const t of w.ents.values()) {
     if (!enemy(w, t.o, e.o) || (t.u && t.gar)) continue;
     const dx = t.x - e.x, dy = t.y - e.y, d2 = dx * dx + dy * dy;
-    if (t.u) { if (d2 < bd) { bd = d2; best = t; } }
-    else if (inclB && t.k !== 'wall' && t.k !== 'gate') { const s = BD[t.k].w * TS * 0.5, dd = Math.max(0, Math.sqrt(d2) - s); if (dd * dd < bbd) { bbd = dd * dd; bestB = t; } }
+    if (t.id === ign && d2 > (3.5 * TS) ** 2) continue;
+    if (t.u) { if (d2 < bd && mayFight(w, e, t)) { bd = d2; best = t; } }
+    else if (inclB && t.k !== 'wall' && t.k !== 'gate') { const s = BD[t.k].w * TS * 0.5, dd = Math.max(0, Math.sqrt(d2) - s); if (dd * dd < bbd && mayFight(w, e, t)) { bbd = dd * dd; bestB = t; } }
   }
   return best || bestB;
 }
@@ -755,7 +783,41 @@ function nearEnemyBld(w, e, rad) {
 /* ---------- units ---------- */
 function reset(w, e) {
   if (e.gb) { const f = w.ents.get(e.gb); if (f && f.worker === e.id) f.worker = 0; }
-  e.path = null; e.gk = null; e.am = null; e.tgt = 0; e.gb = 0; e.gr = -1; e.rp = 0; e.gs = 0; e.st = 'idle';
+  e.path = null; e.gk = null; e.am = null; e.tgt = 0; e.gb = 0; e.gr = -1; e.rp = 0; e.gs = 0; e.post = null; e.auto = 0; e.ord = 0; e.st = 'idle';
+}
+/* ---------- queued orders (Shift) ---------- */
+const queued = e => !!(e.oq && e.oq.length);
+/* Does the unit have something to finish before a queued order starts? Gathering has no end and a fight it picked itself doesn't count, so those give way at once. */
+const busy = e => queued(e) || e.st === 'move' || e.st === 'amove' || e.st === 'build' || e.st === 'conv' || (e.st === 'atk' && (!e.auto || !!e.am));
+/* Start one order for one unit. Orders name what they need (a point, a tile, an id), so they still make sense when their turn comes; one that no longer does is skipped. */
+function begin(w, e, o) {
+  reset(w, e);
+  if (o.c === 'move') { e.st = 'move'; e.dx = o.x; e.dy = o.y; e.gs = o.gs; }
+  else if (o.c === 'amove') { e.st = 'amove'; e.am = [o.x, o.y]; e.gs = o.gs; }
+  else if (o.c === 'attack') {
+    const t = w.ents.get(o.t); if (!t || !enemy(w, t.o, e.o)) return;
+    if (e.k !== 'monk') { e.st = 'atk'; e.tgt = t.id; } else if (t.u && t.k !== 'monk' && e.faith >= 100) { e.st = 'conv'; e.tgt = t.id; e.cv = 0; }
+  } else if (o.c === 'build') {
+    const b = w.ents.get(o.b); if (b && !b.u && b.o === e.o) { e.st = 'build'; e.tgt = b.id; }
+  } else if (o.c === 'gather') {
+    if (o.b) { const f = w.ents.get(o.b); if (!f || f.o !== e.o || f.k !== 'farm') return; e.gb = f.id; }
+    else { e.gx = o.gx; e.gy = o.gy; }
+    e.st = 'gather'; e.gr = o.gr; if (e.ct !== o.gr) e.carry = 0; e.ct = o.gr;
+  }
+}
+/* Give a unit an order now, or after what it is doing. Nothing can follow gathering, so a later order takes its place in the queue. */
+function give(w, e, o, q) {
+  if (!q || !busy(e)) { e.oq = null; begin(w, e, o); return; }
+  if (!e.oq) e.oq = []; if (e.oq.length && e.oq[e.oq.length - 1].c === 'gather') e.oq.pop();
+  if (e.oq.length < QMAX) e.oq.push(o);
+}
+/* Where a unit with queued orders will go: [x, y, kind, ...] with kind 0 move, 1 fight, 2 work. The guest's copy comes in the snapshot. */
+function waypoints(w, e) {
+  if (e.wp !== undefined) return e.wp; if (!queued(e)) return null;
+  const out = [], put = (x, y, k) => out.push(Math.round(x), Math.round(y), k), at = (id, k) => { const t = w.ents.get(id); if (t) put(t.x, t.y, k); };
+  if (e.am) put(e.am[0], e.am[1], 1); else if (e.st === 'move') put(e.dx, e.dy, 0); else if (e.st === 'atk' || e.st === 'conv') at(e.tgt, 1); else if (e.st === 'build') at(e.tgt, 2);
+  for (const o of e.oq) { if (o.c === 'move' || o.c === 'amove') put(o.x, o.y, o.c === 'move' ? 0 : 1); else if (o.c === 'attack') at(o.t, 1); else if (o.b) at(o.b, 2); else put(o.gx * TS + 16, o.gy * TS + 16, 2); }
+  return out;
 }
 function findRes(w, cx, cy, type, maxR) {
   let best = null, bd = 1e9;
@@ -784,6 +846,7 @@ function freeFarm(w, e) {
   }
   return best;
 }
+const othersOn = (w, b, e) => { for (const v of w.ents.values()) if (v.u && v.id !== e.id && v.o === e.o && v.st === 'build' && v.tgt === b.id) return true; return false; };
 /* An exhausted farm sows itself again for 40 wood, if the owner has it. */
 function reseed(w, f) {
   const R = w.players[f.o].res; if (R[1] < RESEED[1]) return false;
@@ -853,14 +916,19 @@ function nearestDrop(w, e) {
   return best;
 }
 function nextBuild(w, e) {
+  if (queued(e)) { reset(w, e); return; }
   let best = null, bd = (12 * TS) ** 2;
   for (const b of w.ents.values()) { if (b.u || b.o !== e.o || b.done) continue; const d = (b.x - e.x) ** 2 + (b.y - e.y) ** 2; if (d < bd) { bd = d; best = b; } }
   if (best) { e.tgt = best.id; e.gk = null; e.path = null; } else reset(w, e);
 }
 function afterTarget(w, e) {
   e.tgt = 0; e.gk = null; e.path = null;
-  if (e.am) { e.st = 'amove'; return; }
-  if (e.k !== 'vil' && e.k !== 'monk') { const t = acquire(w, e, w.players[e.o].st.u[e.k].los * TS + 16, true); if (t) { e.tgt = t.id; e.st = 'atk'; return; } }
+  if (e.ord) { const o = w.ents.get(e.ord); e.ord = 0; if (o && enemy(w, o.o, e.o)) { e.tgt = o.id; e.st = 'atk'; e.auto = 0; e.post = null; return; } }
+  if (e.am) { e.st = 'amove'; e.auto = 0; e.post = null; return; }
+  if (e.k !== 'vil' && e.k !== 'monk' && !queued(e)) {
+    const t = acquire(w, e, w.players[e.o].st.u[e.k].los * TS + 16, true); if (t) { engage(e, t); return; }
+    const P = e.post; if (P && e.stn !== 2 && Math.hypot(P[0] - e.x, P[1] - e.y) > 24) { e.st = 'back'; e.auto = 0; return; }
+  }
   reset(w, e);
 }
 /* ---------- monks ---------- */
@@ -873,7 +941,7 @@ function hurtFriend(w, e, rad) {
 /* A converted unit simply changes sides where it stands. */
 function convert(w, t, m) {
   const from = t.o, to = m.o, Pf = w.players[from], Pt = w.players[to];
-  reset(w, t); t.prev = null; t.cd = 0; t.cv = 0;
+  reset(w, t); t.prev = null; t.oq = null; t.cd = 0; t.cv = 0;
   Pf.pop--; Pf.lost++; Pt.pop++; Pt.kills++;
   t.o = to; t.hp = Math.min(t.hp, Pt.st.u[t.k].hp); t.hit = w.tick;
   m.faith = 0; m.cv = 0; reset(w, m);
@@ -912,9 +980,15 @@ function unitTick(w, e) {
       break;
     }
     case 'idle':
+      if (queued(e)) { begin(w, e, e.oq.shift()); e.act = 1; break; }
       if (e.k === 'monk') { if ((w.tick + e.id) % 8 === 0) { const t = hurtFriend(w, e, d.los * TS); if (t) { e.st = 'heal'; e.tgt = t.id; e.gk = null; } } }
-      else if (e.k !== 'vil' && (w.tick + e.id) % 6 === 0) { const t = acquire(w, e, d.los * TS + 16, true); if (t) { e.tgt = t.id; e.st = 'atk'; e.gk = null; } }
+      else if (e.k !== 'vil' && (w.tick + e.id) % 6 === 0) { const t = acquire(w, e, d.los * TS + 16, true); if (t) engage(e, t); }
       break;
+    case 'back': {   // to the spot it left to chase someone
+      if ((w.tick + e.id) % 6 === 0) { const t = acquire(w, e, d.los * TS + 16, true); if (t) { engage(e, t); break; } }
+      const P = e.post; if (!P || approach(w, e, { x0: P[0], y0: P[1], x1: P[0], y1: P[1] }, 2, 'm' + P[0] + ',' + P[1], 0)) reset(w, e);
+      break;
+    }
     case 'heal': {
       const t = w.ents.get(e.tgt);
       if (!t || !t.u || enemy(w, t.o, e.o) || t.gar || t.hp >= w.players[t.o].st.u[t.k].hp) { reset(w, e); const n = hurtFriend(w, e, d.los * TS); if (n) { e.st = 'heal'; e.tgt = n.id; } break; }
@@ -939,7 +1013,7 @@ function unitTick(w, e) {
       if (r) reset(w, e); break;
     }
     case 'amove': {
-      if (e.k !== 'monk' && (w.tick + e.id) % 6 === 0) { const t = acquire(w, e, d.los * TS + 16, true); if (t) { e.tgt = t.id; e.st = 'atk'; e.gk = null; e.path = null; break; } }
+      if (e.k !== 'monk' && (w.tick + e.id) % 6 === 0) { const t = acquire(w, e, d.los * TS + 16, true); if (t) { engage(e, t); break; } }
       const r = approach(w, e, { x0: e.am[0], y0: e.am[1], x1: e.am[0], y1: e.am[1] }, 3, 'm' + e.am[0] + ',' + e.am[1], 0);
       if (r === 1) reset(w, e);
       else if (r === 2) { const t = nearEnemyBld(w, e, 6 * TS); if (t) { e.tgt = t.id; e.st = 'atk'; e.gk = null; e.path = null; } else reset(w, e); }
@@ -948,16 +1022,17 @@ function unitTick(w, e) {
     case 'atk': {
       const t = w.ents.get(e.tgt);
       if (!t || !enemy(w, t.o, e.o)) { afterTarget(w, e); break; }
-      const R = rectOf(t), reach = d.rng > 0 ? d.rng : 10 + (t.u ? UD[t.k].r : 0);
+      const R = rectOf(t), reach = reachOf(d, t);
+      if (e.auto && holds(e) && gapTo(e, t) > reach) { afterTarget(w, e); break; }
       const key = t.u ? 'a' + t.id + ':' + (Math.floor(t.x / TS) + Math.floor(t.y / TS) * MW) : 'a' + t.id;
       const r = approach(w, e, R, reach, key, t.u ? 0 : 1);
       if (r === 1) {
         e.act = 2; e.face = Math.atan2(t.y - e.y, t.x - e.x);
         if (e.cd <= 0) { e.cd = d.rof; fire(w, e, t, d); }
       } else if (r === 2) {
-        const o = nearEnemyBld(w, e, 4 * TS);
-        if (o && o.id !== e.tgt) { e.tgt = o.id; e.gk = null; e.path = null; } else { const am = e.am; e.am = null; afterTarget(w, e); if (e.st === 'idle' && am) e.am = null; }
-      }
+        const o = nearEnemyBld(w, e, 4 * TS); e.ign = e.tgt; e.ignT = w.tick + IGNORE;
+        if (o && o.id !== e.tgt) { e.tgt = o.id; e.gk = null; e.path = null; } else { if (e.am) { e.am = null; e.post = null; } afterTarget(w, e); }
+      } else if (e.auto && e.post && Math.hypot(e.x - e.post[0], e.y - e.post[1]) > (e.am ? LEASH[0] : LEASH[e.stn | 0]) + TS) { e.ign = e.tgt; e.ignT = w.tick + IGNORE; afterTarget(w, e); }   // far enough: let it go
       break;
     }
     case 'gather': {
@@ -1012,7 +1087,9 @@ function unitTick(w, e) {
       if (!b || b.o !== e.o) { nextBuild(w, e); break; }
       const bd = BD[b.k];
       if (b.done && b.hp >= bd.hp) {
-        if (b.k === 'farm' && !farmBusy(w, b, e)) { reset(w, e); e.st = 'gather'; e.gb = b.id; e.gr = 0; if (e.ct !== 0) e.carry = 0; e.ct = 0; }
+        // one builder stays to work a new farm; with more buildings queued, only if someone else is here to go on with them
+        const stay = b.k === 'farm' && !farmBusy(w, b, e) && (!queued(e) || (e.oq.every(o => o.c === 'build') && othersOn(w, b, e)));
+        if (stay) { give(w, e, { c: 'gather', b: b.id, gr: 0 }); b.worker = e.id; }
         else nextBuild(w, e);
         break;
       }
@@ -1106,18 +1183,18 @@ function cmd(w, p, c) {
   if (!c || !(p >= 0 && p < w.n)) return;
   if (w.players[p].out && (c.c === 'build' || c.c === 'assist' || c.c === 'train' || c.c === 'research' || c.c === 'bell')) { msg(w, p, 'Your Town Center has fallen: you can no longer build or train'); return; }
   const own = ids => (Array.isArray(ids) ? ids : []).map(i => w.ents.get(i)).filter(e => e && e.o === p);
-  const units = () => own(c.ids).filter(e => e.u && !e.gar).map(e => { e.prev = null; return e; });
+  const q = !!c.q, units = () => own(c.ids).filter(e => e.u && !e.gar).map(e => { e.prev = null; if (!q) e.oq = null; return e; });
   switch (c.c) {
     case 'move': case 'amove': {
       const us = units(); if (!us.length || !isFinite(c.x) || !isFinite(c.y)) return;
       const f = formation(w, p, us, c.x, c.y), m = matchSlots(us, f), gs = us.length > 1 ? Math.min(...us.map(e => UD[e.k].spd)) : 0;
-      us.forEach((e, i) => { if (e.gar) return; e.prev = null; reset(w, e); const q = f[m[i]]; if (c.c === 'move') { e.st = 'move'; e.dx = q[0]; e.dy = q[1]; } else { e.st = 'amove'; e.am = q; } e.gs = gs; });
+      us.forEach((e, i) => { const s = f[m[i]]; give(w, e, { c: c.c, x: s[0], y: s[1], gs }, q); });
       break;
     }
     case 'attack': {
       const t = w.ents.get(c.t); if (!t || !enemy(w, t.o, p)) return;
-      const us = units(), monks = us.filter(e => e.k === 'monk');
-      us.forEach(e => { if (e.k !== 'monk') { reset(w, e); e.st = 'atk'; e.tgt = t.id; } });
+      const us = units(), monks = us.filter(e => e.k === 'monk' && !(q && busy(e)));
+      us.forEach(e => { if (e.k !== 'monk' || (q && busy(e))) give(w, e, { c: 'attack', t: t.id }, q); });
       if (monks.length && t.u) {
         if (t.k === 'monk') { msg(w, p, 'Monks cannot convert other monks'); return; }
         const ready = monks.filter(m => m.faith >= 100);
@@ -1139,12 +1216,12 @@ function cmd(w, p, c) {
     }
     case 'gather': {
       const vs = units().filter(e => e.k === 'vil'); if (!vs.length) return;
-      if (c.b) { const f = w.ents.get(c.b); if (!f || f.o !== p || f.k !== 'farm') return; vs.forEach(e => { reset(w, e); e.st = 'gather'; e.gb = f.id; e.gr = 0; if (e.ct !== 0) e.carry = 0; e.ct = 0; }); return; }
+      if (c.b) { const f = w.ents.get(c.b); if (!f || f.o !== p || f.k !== 'farm') return; vs.forEach(e => give(w, e, { c: 'gather', b: f.id, gr: 0 }, q)); return; }
       const tx = c.tx | 0, ty = c.ty | 0; if (tx < 0 || ty < 0 || tx >= MW || ty >= MH) return;
       const type = w.tiles[ty * MW + tx], gr = RES_OF[type]; if (gr < 0) return;
       let list = resList(w, tx, ty, type, 3); if (!list.length) { const n = findRes(w, tx, ty, type, 10); if (!n) return; list = [n]; }
       const span = Math.min(list.length, Math.max(1, Math.ceil(vs.length / 1.5)));
-      vs.forEach((e, i) => { reset(w, e); const s = list[i % span]; e.st = 'gather'; e.gr = gr; e.gx = s[0]; e.gy = s[1]; if (e.ct !== gr) e.carry = 0; e.ct = gr; });
+      vs.forEach((e, i) => { const s = list[i % span]; give(w, e, { c: 'gather', gx: s[0], gy: s[1], gr }, q); });
       break;
     }
     case 'build': {
@@ -1154,12 +1231,12 @@ function cmd(w, p, c) {
       const tiles = (Array.isArray(c.tiles) && c.tiles.length ? c.tiles : [[c.tx, c.ty]]).slice(0, 80);
       let first = null;
       for (const t of tiles) { const tx = t[0] | 0, ty = t[1] | 0; if (!canPlace(w, c.k, tx, ty)) continue; if (!pay(w, p, d.cost)) break; const b = addBld(w, c.k, p, tx, ty, false); if (!first) first = b; }
-      if (first) vs.forEach(e => { reset(w, e); e.st = 'build'; e.tgt = first.id; });
+      if (first) vs.forEach(e => give(w, e, { c: 'build', b: first.id }, q));
       break;
     }
     case 'assist': {
       const b = w.ents.get(c.b); if (!b || b.u || b.o !== p) return;
-      units().filter(e => e.k === 'vil').forEach(e => { reset(w, e); e.st = 'build'; e.tgt = b.id; });
+      units().filter(e => e.k === 'vil').forEach(e => give(w, e, { c: 'build', b: b.id }, q));
       break;
     }
     case 'ret': units().filter(e => e.k === 'vil' && e.carry > 0).forEach(e => { const gr = e.gr, gx = e.gx, gy = e.gy; reset(w, e); e.st = 'return'; }); break;
@@ -1177,6 +1254,11 @@ function cmd(w, p, c) {
       break;
     }
     case 'rally': { const b = w.ents.get(c.b); if (!b || b.u || b.o !== p) return; b.rx = clamp(c.x | 0, 0, MW * TS - 1); b.ry = clamp(c.y | 0, 0, MH * TS - 1); break; }
+    case 'stance': {
+      const s = c.s | 0; if (s < 0 || s > 2) return;
+      own(c.ids).forEach(e => { if (!e.u || e.k === 'vil' || e.k === 'monk') return; e.stn = s; if (s === 2 && e.st === 'back') reset(w, e); });
+      break;
+    }
     case 'stop': units().forEach(e => reset(w, e)); break;
     case 'bell': if (!w.players[p].bell) ringBell(w, p); break;
     case 'clear': if (w.players[p].bell) allClear(w, p); break;
@@ -1448,7 +1530,11 @@ function step(w) {
 function snapshot(w) {
   const e = [];
   for (const x of w.ents.values()) {
-    if (x.u) e.push([x.id, UK.indexOf(x.k), x.o, Math.round(x.x), Math.round(x.y), Math.ceil(x.hp), x.act, Math.round(x.face * 100), (x.ct | 0) + (x.carry >= 1 ? 3 : 0), x.gar | 0, x.k === 'monk' ? x.faith | 0 : 100]);
+    if (x.u) {
+      const a = [x.id, UK.indexOf(x.k), x.o, Math.round(x.x), Math.round(x.y), Math.ceil(x.hp), x.act, Math.round(x.face * 100), (x.ct | 0) + (x.carry >= 1 ? 3 : 0), x.gar | 0, x.k === 'monk' ? x.faith | 0 : 100], wp = waypoints(w, x);
+      if (x.stn || wp) a.push(x.stn | 0); if (wp) a.push(wp);   // most units have neither, and their entries stay short
+      e.push(a);
+    }
     else e.push([x.id, 10 + BK.indexOf(x.k), x.o, x.tx, x.ty, Math.ceil(x.hp), x.done ? 100 : Math.min(99, Math.floor(x.prog * 100)), x.q.map(k => TECH[k] ? 100 + TECH[k].i : UK.indexOf(k)), Math.round(x.qt * 10) / 10, x.rx | 0, x.ry | 0, Math.ceil(x.food || 0), x.gar ? x.gar.length : 0]);
   }
   return { k: w.tick, pl: w.players.map(p => [p.res[0] | 0, p.res[1] | 0, p.res[2] | 0, p.pop, p.cap, p.kills, p.lost, p.razed, p.bell | 0, p.tech, p.age, (p.out | 0) + (p.gone ? 2 : 0)]), e, win: w.winner };
@@ -1460,7 +1546,7 @@ function applySnapshot(m, s, alpha) {
     if (a[1] < 10) {
       if (!e) { e = { id, k: UK[a[1]], o: a[2], u: 1, x: a[3], y: a[4], px: a[3], py: a[4] }; m.ents.set(id, e); }
       else { e.px += (e.x - e.px) * alpha; e.py += (e.y - e.py) * alpha; e.x = a[3]; e.y = a[4]; }
-      e.o = a[2]; e.hp = a[5]; e.act = a[6]; e.face = a[7] / 100; e.carry = a[8] >= 3 ? 1 : 0; e.ct = a[8] % 3; e.gar = a[9] || 0; e.faith = a[10] == null ? 100 : a[10];
+      e.o = a[2]; e.hp = a[5]; e.act = a[6]; e.face = a[7] / 100; e.carry = a[8] >= 3 ? 1 : 0; e.ct = a[8] % 3; e.gar = a[9] || 0; e.faith = a[10] == null ? 100 : a[10]; e.stn = a[11] | 0; e.wp = a[12] || null;
     } else {
       const k = BK[a[1] - 10], d = BD[k];
       if (!e) { e = { id, k, o: a[2], u: 0, tx: a[3], ty: a[4], x: (a[3] + d.w / 2) * TS, y: (a[4] + d.h / 2) * TS }; e.px = e.x; e.py = e.y; m.ents.set(id, e); }
@@ -1473,8 +1559,32 @@ function applySnapshot(m, s, alpha) {
   m.tick = s.k; m.winner = s.win;
 }
 
+/* ---------- saved games ---------- */
+/* The whole world as plain JSON. Loading it goes on exactly as the game would have, luck included. Everything that follows from the rest
+   (stats, which tiles are blocked) is worked out again on loading. */
+const SAVE = 1;
+function save(w) {
+  return { f: SAVE, seed: w.seed, map: w.map, n: w.n, tick: w.tick, nid: w.nid, winner: w.winner, r: w.r.state(), tiles: Array.from(w.tiles).join(''), amt: Array.from(w.amt),
+    ents: Array.from(w.ents.values()), players: w.players.map(P => Object.assign({}, P, { st: undefined })), proj: w.proj,
+    ais: w.ais.map(a => Object.assign({}, a, { D: Object.keys(DIFF).find(k => DIFF[k] === a.D) })) };
+}
+function load(s) {
+  if (typeof s === 'string') s = JSON.parse(s);
+  if (!s || s.f !== SAVE || (s.n !== 2 && s.n !== 4) || typeof s.tiles !== 'string' || s.tiles.length !== N || !Array.isArray(s.amt) || s.amt.length !== N || !Array.isArray(s.ents) || !Array.isArray(s.players) || s.players.length !== s.n) throw new Error('not a saved game');
+  const w = { seed: s.seed, map: s.map, n: s.n, team: teamsFor(s.n), tick: s.tick, tiles: Uint8Array.from(s.tiles, Number), amt: Float32Array.from(s.amt), occ: new Int32Array(N), blk: new Uint8Array(N), ents: new Map(), nid: s.nid, players: [], proj: s.proj || [], events: [], tchg: [], winner: s.winner, ais: [], pb: 0, r: rng32(s.r) };
+  for (let i = 0; i < N; i++) w.blk[i] = w.tiles[i] ? 1 : 0;
+  for (const P of s.players) w.players.push(Object.assign(newPlayer(), P, { st: calcStats(P.tech | 0) }));
+  for (const e of s.ents) {
+    if (!(e.u ? UD : BD)[e.k] || !(e.o >= 0 && e.o < s.n)) throw new Error('not a saved game');
+    w.ents.set(e.id, e); if (e.u) continue;
+    const d = BD[e.k]; for (let y = e.ty; y < e.ty + d.h; y++) for (let x = e.tx; x < e.tx + d.w; x++) { const i = y * MW + x; w.occ[i] = e.id; w.blk[i] = d.walk ? 0 : d.gate ? 2 + e.o : 1; }
+  }
+  for (const a of s.ais || []) { if (!DIFF[a.D]) throw new Error('not a saved game'); w.ais.push(Object.assign({}, a, { D: DIFF[a.D] })); }
+  return w;
+}
+
 const Sim = { TS, MW, MH, TPS, DT, MAXPOP, GRASS, TREE, GOLD, BERRY, WATER, RES_OF, UD, BD, UK, BK, RNAME, FARM_FOOD, RESEED, GAR, TC_ARROWS, TECH, TK, AGES, MAPS, MAPN, FAITH_T, CASTLE_REQ,
-  create, mirror, genMap, mapStyle, enemy, teamsFor, handOver, hasTC, step, cmd, canPlace, snapshot, applySnapshot, rng32, has, calcStats, techBlock, castleNeeds,
+  create, mirror, genMap, mapStyle, enemy, teamsFor, handOver, hasTC, step, cmd, canPlace, snapshot, applySnapshot, save, load, waypoints, STANCES, LEASH, rng32, has, calcStats, techBlock, castleNeeds,
   ust: (w, e) => w.players[e.o].st.u[e.k], bst: (w, e) => w.players[e.o].st.b[e.k], _addUnit: addUnit, _addBld: addBld };
 if (typeof module !== 'undefined' && module.exports) module.exports = Sim; else root.Sim = Sim;
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -3613,6 +3723,7 @@ function updateFog() {
 
 /* ---------- game lifecycle ---------- */
 function newGame(o) {
+  if (mode === 'sp' && !over) saveGame();   // leaving a game keeps it for later
   mode = o.mode; demo = mode === 'demo'; me = mode === 'guest' ? 1 : 0; reveal = demo; paused = false; over = false;
   sel = []; selSet = new Set(); groups = {}; placing = null; cmdMode = null; pings = []; mapPings = []; ghosts = new Map(); netEv = []; netTc = []; lastAlert = null; needCenter = false; demoAim = null;
   snapQ = []; play.reset(); lastPlay = 0; lastK = -1; snapGap = 100; lost = null; netWait(''); wantRematch = [false, false]; $('bQuit').textContent = 'Leave game'; quitArmed = 0;
@@ -3622,7 +3733,7 @@ function newGame(o) {
   else {
     // a team game here is the two of you (players 0 and 1) against two computers (2 and 3)
     const ai = demo ? (n === 4 ? ['normal', 'normal', 'normal', 'normal'] : ['normal', 'normal']) : mode === 'sp' ? [null, o.diff] : n === 4 ? [null, null, o.diff || 'normal', o.diff || 'normal'] : [];
-    W = Sim.create(o.seed, { ai, map: o.map, n });
+    W = o.world || Sim.create(o.seed, { ai, map: o.map, n }); soloDiff = o.diff || 'normal'; savedTick = W.tick;
     if (demo) { for (let i = 0; i < 6400 && W.winner < 0; i++) { Sim.step(W); W.events.length = 0; } W.tchg.length = 0; }
   }
   R.load(W, o.seed, { reveal });
@@ -3631,11 +3742,47 @@ function newGame(o) {
   R.view.zoom = demo ? 1.2 : (innerWidth > 1700 ? 1.7 : 1.55);
   if (demo) centerOn(WPX / 2, WPX / 2); else if (mode !== 'guest') { const t = myTC(); if (t) centerOn(t.x, t.y); }
   $('menu').hidden = !demo; $('end').hidden = true; $('pause').hidden = true;
-  $('bPause').hidden = mode !== 'sp'; sideLabel(); $('side').style.color = COL[me].l;
+  $('bPause').hidden = mode !== 'sp'; $('bPause').textContent = 'Pause'; sideLabel(); $('side').style.color = COL[me].l;
   updateFog(); hudSig = ''; cmdSig = ''; updateHud(true); chatShow();
   if (!demo) setTimeout(() => { if (W && !demo) showMsg('Map: ' + Sim.MAPN[W.map], ''); }, 400);
   if (mode === 'host' || mode === 'guest') setTimeout(() => { if (W && !demo && !over && inRoom()) showMsg('Press Enter to chat. Option-click the map to ping a spot for your friend.', ''); }, 2600);
 }
+/* ---------- the saved game (single player) ----------
+   One game against the computer is kept in this browser: every 20 s, when it is paused or left, and when the page is closed or reloaded.
+   It is the world itself (Sim.save) plus what the player had explored, seen, grouped and was looking at. */
+const SAVE_KEY = 'emberhold.save', bits = a => Array.from(a).join('');
+let soloDiff = 'normal', savedTick = 0, saveInfo = null;
+function saveGame() {
+  if (mode !== 'sp' || over || !W || W.winner >= 0 || W.tick < 100 || W.tick === savedTick) return false;
+  try {
+    const at = Date.now(), info = { at, tick: W.tick, map: W.map, diff: soloDiff };
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ info, world: Sim.save(W), expl: bits(expl), ghosts: Array.from(ghosts.values()), groups, view: { x: R.view.x, z: R.view.z, zoom: R.view.zoom } }));
+    saveInfo = info; savedTick = W.tick; return true;
+  } catch (e) { return false; }   // storage is off or full: the game goes on without a save
+}
+function dropSave() { saveInfo = null; try { localStorage.removeItem(SAVE_KEY); } catch (e) { } showSave(); }
+function readSave() { try { const t = localStorage.getItem(SAVE_KEY); return t ? JSON.parse(t) : null; } catch (e) { return null; } }
+function showSave() {
+  const b = $('bCont'), i = saveInfo; b.hidden = !i; if (!i) return;
+  const t = i.tick / Sim.TPS, m = Math.round((Date.now() - i.at) / 60000), ago = m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : new Date(i.at).toLocaleDateString();
+  $('bContS').textContent = (DIFFN[i.diff] || 'Standard') + ' on ' + (Sim.MAPN[i.map] || 'a map') + ' · ' + Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0') + ' played · saved ' + ago;
+}
+/* Back into the saved game, paused, so nothing happens before the player has looked around. */
+function continueGame() {
+  const s = readSave(); let w = null;
+  try { w = Sim.load(s.world); if (w.n !== 2 || w.winner >= 0) w = null; } catch (e) { w = null; }
+  if (!w) { dropSave(); showMsgMenu('That saved game could not be opened, so it was removed.'); return; }
+  initAudio();
+  newGame({ mode: 'sp', seed: w.seed, map: w.map, diff: s.info && DIFFN[s.info.diff] ? s.info.diff : 'normal', world: w });
+  try {
+    if (typeof s.expl === 'string' && s.expl.length === N) for (let i = 0; i < N; i++) if (s.expl[i] === '1') expl[i] = 1;
+    for (const g of s.ghosts || []) if (g && BD[g.k]) ghosts.set(g.id, g);
+    groups = s.groups && typeof s.groups === 'object' ? s.groups : {};
+    if (s.view && isFinite(s.view.x) && isFinite(s.view.z)) { R.view.zoom = clamp(+s.view.zoom || 1.55, .75, 2.6); R.view.x = s.view.x; R.view.z = s.view.z; clampCam(); }
+  } catch (e) { }
+  updateFog(); if (!paused) togglePause(); showMsg('Game loaded. Press P or Resume to go on.', 'ok');
+}
+function showMsgMenu(t) { $('saveNote').textContent = t || ''; $('saveNote').hidden = !t; }
 /* The menu's backdrop is a demo game on the layout in the map picture: the room's layout for a guest, otherwise the player's own pick.
    Random keeps Grassland behind it. */
 let demoSig = '';
@@ -3662,11 +3809,12 @@ function toMenu(panel) {
   if (net) { try { net.send({ t: 'bye' }); } catch (e) { } const n = net; net = null; setTimeout(() => { try { n.close(); } catch (e) { } }, 300); }
   closeNet(); clearChat(); netWait(''); startDemo(); showMenu(panel || 'mMain');
 }
-function showMenu(id) { for (const k of ['mMain', 'mLan', 'mOnline', 'mLobby', 'mHow']) $(k).hidden = k !== id; syncBackdrop(); }
+function showMenu(id) { showSave(); for (const k of ['mMain', 'mLan', 'mOnline', 'mLobby', 'mHow']) $(k).hidden = k !== id; syncBackdrop(); }
 function netWait(text, canEnd) { $('netWait').hidden = !text; if ($('netWaitT').textContent !== (text || '')) $('netWaitT').textContent = text || ''; $('bNetEnd').hidden = !canEnd; }
 function endGame(winner, title, sub) {
   if (over) return; over = true; lost = null; netWait('');
   if (demo) { setTimeout(() => { if (demo) startDemo(); }, 4000); return; }
+  if (mode === 'sp') dropSave();
   reveal = true; updateFog(); placing = null; cmdMode = null;
   const won = winner >= 0 && winner === myTeam(), P = W.players, t = W.tick / Sim.TPS;
   $('endT').textContent = title || (won ? 'Victory' : 'Defeat');
@@ -3707,6 +3855,7 @@ function stepSim() {
   if (W.events.length) { for (const ev of W.events) onEvent(ev); if (mode === 'host') netEv.push(...W.events); W.events.length = 0; }
   if (W.tchg.length) { for (const c of W.tchg) R.tile(c[0], c[1]); if (mode === 'host') netTc.push(...W.tchg); W.tchg.length = 0; }
   if (W.tick % 5 === 0) updateFog();
+  if (mode === 'sp' && W.tick % 400 === 0) saveGame();
   // A snapshot every tick on a local link and every other tick over the internet; always on the tick the game ends, since the host stops stepping then.
   if (mode === 'host' && (W.tick % snapEvery === 0 || W.winner >= 0)) { if (net && net.ready()) { const s = Sim.snapshot(W); s.t = 'snap'; s.ev = netEv; s.tc = netTc; net.send(s); } netEv = []; netTc = []; }
   if (!demo && W.n > 2) fallNews();   // here too, so a host tab in the background still says so
@@ -3773,27 +3922,29 @@ function resTileAt(px, py) {
 function selEnts() { const out = []; for (const id of sel) { const e = W.ents.get(id); if (e) out.push(e); } return out; }
 function setSel(ids, quiet) { sel = ids.slice(0, 60); selSet = new Set(sel); placing = null; cmdMode = null; if (!quiet && sel.length) sfx('sel'); updateHud(true); }
 function mark(x, y, hex) { R.mark(x, y, hex); }
-function smart(px, py, alt) {
+/* Right-click: the order that fits what is under the pointer. With Shift (q) it is queued after the units' current orders. */
+function smart(px, py, alt, shift) {
+  const q = shift ? 1 : 0;
   const es = selEnts().filter(e => e.o === me); if (!es.length) return;
   const g = R.toGround(px, py), wx = g.x, wy = g.z, us = es.filter(e => e.u);
   if (!us.length) { let any = false; for (const b of es) if (BD[b.k].train) { issue({ c: 'rally', b: b.id, x: wx | 0, y: wy | 0 }); any = true; } if (any) { mark(wx, wy, 0xffffff); sfx('ack'); } return; }
   const ids = us.map(e => e.id), vids = us.filter(e => e.k === 'vil').map(e => e.id), mids = us.filter(e => e.k !== 'vil').map(e => e.id);
   const t = pickAt(px, py); sfx('ack');
-  if (t && foe(t.o)) { issue({ c: 'attack', ids, t: t.id }); mark(t.x, t.y, 0xff5a4a); return; }
+  if (t && foe(t.o)) { issue({ c: 'attack', ids, t: t.id, q }); mark(t.x, t.y, 0xff5a4a); return; }
   const kids = us.filter(e => e.k === 'monk').map(e => e.id);
-  if (t && t.u && kids.length && t.hp < maxHp(t)) { issue({ c: 'heal', ids: kids, t: t.id }); const rest = ids.filter(i => kids.indexOf(i) < 0); if (rest.length) issue({ c: 'move', ids: rest, x: wx | 0, y: wy | 0 }); mark(t.x, t.y, 0x8fe0a8); return; }
+  if (t && t.u && kids.length && t.hp < maxHp(t)) { issue({ c: 'heal', ids: kids, t: t.id }); const rest = ids.filter(i => kids.indexOf(i) < 0); if (rest.length) issue({ c: 'move', ids: rest, x: wx | 0, y: wy | 0, q }); mark(t.x, t.y, 0x8fe0a8); return; }
   if (t && !t.u && vids.length && alt && t.o === me && t.done && Sim.GAR[t.k]) { issue({ c: 'garrison', ids: vids, b: t.id }); mark(t.x, t.y, 0xf2c94c); return; }
   if (t && !t.u && vids.length && t.o === me) {
-    if (!t.done || t.hp < BD[t.k].hp) issue({ c: 'assist', ids: vids, b: t.id });
-    else if (t.k === 'farm') issue({ c: 'gather', ids: vids, b: t.id });
+    if (!t.done || t.hp < BD[t.k].hp) issue({ c: 'assist', ids: vids, b: t.id, q });
+    else if (t.k === 'farm') issue({ c: 'gather', ids: vids, b: t.id, q });
     else if (BD[t.k].drop) issue({ c: 'ret', ids: vids });
-    else issue({ c: 'move', ids: vids, x: wx | 0, y: wy | 0 });
-    if (mids.length) issue({ c: 'move', ids: mids, x: wx | 0, y: wy | 0 });
+    else issue({ c: 'move', ids: vids, x: wx | 0, y: wy | 0, q });
+    if (mids.length) issue({ c: 'move', ids: mids, x: wx | 0, y: wy | 0, q });
     mark(t.x, t.y, 0xf2c94c); return;
   }
   const rt = vids.length ? resTileAt(px, py) : null;
-  if (rt) { issue({ c: 'gather', ids: vids, tx: rt[0], ty: rt[1] }); if (mids.length) issue({ c: 'move', ids: mids, x: wx | 0, y: wy | 0 }); mark(rt[0] * TS + 16, rt[1] * TS + 16, 0xf2c94c); return; }
-  issue({ c: 'move', ids, x: wx | 0, y: wy | 0 }); mark(wx, wy, 0x7dd56f);
+  if (rt) { issue({ c: 'gather', ids: vids, tx: rt[0], ty: rt[1], q }); if (mids.length) issue({ c: 'move', ids: mids, x: wx | 0, y: wy | 0, q }); mark(rt[0] * TS + 16, rt[1] * TS + 16, 0xf2c94c); return; }
+  issue({ c: 'move', ids, x: wx | 0, y: wy | 0, q }); mark(wx, wy, 0x7dd56f);
 }
 function onScreenEnt(e) { const p = R.toScreen(e.x, e.y, 10); return p.x > 0 && p.x < innerWidth && p.y > HUD_TOP && p.y < innerHeight - HUD_BOT; }
 function clickSelect(shift) {
@@ -3820,10 +3971,18 @@ function tryPlace(keep) {
   if (!vids.length) { placing = null; return; }
   if (!placeOk(k, t[0], t[1])) { showMsg('You cannot build there', ''); sfx('err'); return; }
   if (!afford(d.cost)) { showMsg(lacking(d.cost), ''); sfx('err'); return; }
-  issue({ c: 'build', k, ids: vids, tx: t[0], ty: t[1] }); sfx('ack');
-  if (!keep) placing = null; cmdSig = '';
+  issue({ c: 'build', k, ids: vids, tx: t[0], ty: t[1], q: keep || placing.n ? 1 : 0 }); sfx('ack');   // with Shift they are built in the order placed
+  if (!keep) placing = null; else placing.n = 1; cmdSig = '';
 }
 function techSlot(b, tk) { const T = Sim.TECH[tk]; return { t: 'research', k: tk, b: b.id, name: (tk === 'castle' ? 'Advance to the ' : 'Research ') + T.n, cost: T.cost, desc: tk === 'castle' ? CASTLE_DESC : T.eff, why: Sim.techBlock(W, me, tk), ic: icOf(tk, me) }; }
+const STANCE = [
+  { slot: 4, ic: 'ic-st-0', desc: 'Goes after enemies in sight, up to about 10 tiles, then walks back to its place.' },
+  { slot: 6, ic: 'ic-st-1', desc: 'Fights enemies that come close, up to about 5 tiles away, then walks back to its place.' },
+  { slot: 5, ic: 'ic-st-2', desc: 'Holds its ground: fights only what it can reach without taking a step.' }];
+const isSoldier = e => e.u && e.k !== 'vil' && e.k !== 'monk';
+/* The stance the selected soldiers share, or -1 when they differ. */
+function stanceOf(us) { let st = -2; for (const e of us) if (isSoldier(e)) { const v = e.stn | 0; if (st === -2) st = v; else if (st !== v) return -1; } return st; }
+function stanceSlots(S, us) { if (!us.some(isSoldier)) return; const cur = stanceOf(us); STANCE.forEach((s, i) => S[s.slot] = { t: 'stance', k: i, name: Sim.STANCES[i] + ' stance', desc: s.desc + ' Direct orders are always followed.', ic: s.ic, on: cur === i }); }
 function slots() {
   const S = []; if (!W || demo || over) return S; const es = selEnts(); if (!es.length || es[0].o !== me) return S;
   const us = es.filter(e => e.u), P = W.players[me];
@@ -3831,6 +3990,7 @@ function slots() {
     if (P.out) { if (us.some(e => e.k !== 'monk' && e.k !== 'vil')) S[0] = { t: 'amove', k: '', name: 'Attack-move', desc: 'Then click the ground: the units go there and fight anything on the way.', ic: 'ic-amove' }; }
     else if (us.every(e => e.k === 'vil')) BUILDS.forEach((k, i) => S[i] = { t: 'build', k, name: 'Build ' + BD[k].n, cost: BD[k].cost, desc: DESC[k], ic: 'ic-' + k + '-' + me, why: BD[k].age && P.age < BD[k].age ? 'Requires the Castle Age' : '' });
     else if (us.some(e => e.k !== 'monk')) S[0] = { t: 'amove', k: '', name: 'Attack-move', desc: 'Then click the ground: the units go there and fight anything on the way.', ic: 'ic-amove' };
+    stanceSlots(S, us);
     S[11] = { t: 'stop', k: '', name: 'Stop', desc: 'Drop the current order.', ic: 'ic-stop' };
   } else {
     const b = es[0];
@@ -3854,6 +4014,7 @@ function runSlot(s) {
   else if (s.t === 'train') { let best = null; for (const b of selEnts()) if (!b.u && b.o === me && b.done && (BD[b.k].train || []).indexOf(s.k) >= 0 && (!best || b.q.length < best.q.length)) best = b; if (best) { if (!afford(s.cost)) { showMsg(lacking(s.cost), ''); sfx('err'); } else { issue({ c: 'train', b: best.id, u: s.k }); sfx('sel'); } } }
   else if (s.t === 'research') { if (!afford(s.cost)) { showMsg(lacking(s.cost), ''); sfx('err'); } else { issue({ c: 'research', b: s.b, t: s.k }); sfx('sel'); } }
   else if (s.t === 'amove') { cmdMode = 'amove'; placing = null; sfx('sel'); }
+  else if (s.t === 'stance') { issue({ c: 'stance', ids: sel, s: s.k }); if (mode === 'guest') for (const e of selEnts()) if (isSoldier(e) && e.o === me) e.stn = s.k; sfx('sel'); }
   else if (s.t === 'stop') { issue({ c: 'stop', ids: sel }); sfx('ack'); }
   else if (s.t === 'del') { issue({ c: 'del', ids: sel }); setSel([], true); }
   else if (s.t === 'bell' || s.t === 'clear') { toggleBell(); }
@@ -3880,6 +4041,7 @@ function drawOverlay() {
     c.fillStyle = 'rgba(0,0,0,.72)'; c.fillRect(p.x - w / 2 - 1, p.y - 1, w + 2, 5);
     c.fillStyle = f > .6 ? '#74c365' : f > .3 ? '#e8b84a' : '#e2574c'; c.fillRect(p.x - w / 2, p.y, w * Math.max(0, f), 3);
   }
+  drawQueues(c, zs);
   if (placing && !over) {
     const d = BD[placing.k], t = placeTile(), ok = placeOk(placing.k, t[0], t[1]);
     const pts = [[t[0], t[1]], [t[0] + d.w, t[1]], [t[0] + d.w, t[1] + d.h], [t[0], t[1] + d.h]].map(q => R.toScreen(q[0] * TS, q[1] * TS, 0));
@@ -3888,6 +4050,22 @@ function drawOverlay() {
   }
   if (mouse.down && mouse.drag) { const bx = Math.min(mouse.sx, mouse.x), by = Math.min(mouse.sy, mouse.y), bw = Math.abs(mouse.x - mouse.sx), bh = Math.abs(mouse.y - mouse.sy); c.fillStyle = 'rgba(255,255,255,.08)'; c.fillRect(bx, by, bw, bh); c.strokeStyle = 'rgba(255,255,255,.9)'; c.lineWidth = 1; c.strokeRect(bx + .5, by + .5, bw, bh); }
   drawPings(c, zs);
+}
+/* Queued orders of the selected units: a dashed line through each stop, numbered. Units with the same kind of route are drawn as one, from their middle. */
+const QCOL = ['#a8ec9a', '#ff8a7a', '#f6d27a'];
+function drawQueues(c, zs) {
+  const routes = new Map();
+  for (const id of sel) {
+    const e = W.ents.get(id); if (!e || !e.u || e.o !== me || e.gar) continue; const p = Sim.waypoints(W, e); if (!p || p.length < 3) continue;
+    let k = ''; for (let i = 0; i < p.length; i += 3) k += p[i + 2]; let g = routes.get(k); if (!g) routes.set(k, g = { n: 0, x: 0, y: 0, p: new Array(p.length).fill(0) });
+    g.n++; g.x += ix(e); g.y += iz(e); for (let i = 0; i < p.length; i++) g.p[i] += p[i];
+  }
+  for (const g of routes.values()) {
+    let a = R.toScreen(g.x / g.n, g.y / g.n, 0); c.lineWidth = 1.6; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = '700 ' + Math.round(11 * zs) + 'px "Alegreya Sans", system-ui, sans-serif';
+    const stops = []; for (let i = 0; i < g.p.length; i += 3) stops.push([R.toScreen(g.p[i] / g.n, g.p[i + 1] / g.n, 0), QCOL[Math.round(g.p[i + 2] / g.n)] || QCOL[0]]);
+    c.setLineDash([6, 5]); for (const [b, col] of stops) { c.strokeStyle = col; c.globalAlpha = .8; line(c, a.x, a.y, b.x, b.y); a = b; } c.setLineDash([]); c.globalAlpha = 1;
+    stops.forEach(([b, col], i) => { c.fillStyle = 'rgba(12,9,6,.88)'; c.strokeStyle = col; c.beginPath(); c.arc(b.x, b.y, 8.5 * zs, 0, 6.2832); c.fill(); c.stroke(); c.fillStyle = col; c.fillText(i + 1, b.x, b.y + .5); });
+  }
 }
 /* Map pings: rings on the ground in the pinger's colour, or an arrow at the edge of the view when the spot is off screen. */
 function drawPings(c, zs) {
@@ -3951,7 +4129,7 @@ function infoHTML() {
       const d = Sim.ust(W, e);
       if (e.k === 'monk') h += '<div class="faith">' + barHTML((e.faith == null ? 100 : e.faith) / 100, 'prog') + '</div><div class="stat">Faith <b>' + Math.floor(e.faith == null ? 100 : e.faith) + '</b> / 100' + ((e.faith == null ? 100 : e.faith) >= 100 ? ' · ready to convert' : ' · recovering') + '</div>';
       else h += '<div class="stat">Attack <b>' + d.atk + '</b> · Armour <b>' + d.ma + '/' + d.pa + '</b>' + (d.rng ? ' · Range <b>' + (d.rng / TS).toFixed(1) + '</b>' : '') + '</div>';
-      if (own) h += '<div class="stat">' + ACT[e.act || 0] + (e.carry ? ' · carrying ' + Sim.RNAME[e.ct] : '') + '</div>';
+      if (own) h += '<div class="stat">' + ACT[e.act || 0] + (e.carry ? ' · carrying ' + Sim.RNAME[e.ct] : '') + (isSoldier(e) ? ' · ' + Sim.STANCES[e.stn | 0] : '') + '</div>';
     }
     else if (!e.done) h += barHTML(e.prog || 0, 'prog') + '<div class="stat">Under construction, <b>' + Math.round((e.prog || 0) * 100) + '%</b></div>';
     else if (e.k === 'farm') h += (e.food > 0 ? barHTML(e.food / Sim.FARM_FOOD, 'prog') + '<div class="stat"><b>' + Math.ceil(e.food) + '</b> / ' + Sim.FARM_FOOD + ' food left</div>' : '<div class="stat"><b>Fallow.</b> Send a villager to reseed it for 40 wood.</div>');
@@ -3993,11 +4171,11 @@ function updateHud(force) {
   $('idleN').textContent = idleVils().length;
   const ih = infoHTML(); if (ih !== hudSig) { hudSig = ih; $('info').innerHTML = ensureIcons(ih); }
   const S = slots(); let sig = (placing ? placing.k : '') + (cmdMode || '') + '|';
-  for (let i = 0; i < 12; i++) { const s = S[i]; sig += s ? s.t + s.k + s.ic + (s.why ? 'x' : '') + (s.cost && !afford(s.cost) ? '0' : '1') + ',' : ','; }
+  for (let i = 0; i < 12; i++) { const s = S[i]; sig += s ? s.t + s.k + s.ic + (s.on ? '*' : '') + (s.why ? 'x' : '') + (s.cost && !afford(s.cost) ? '0' : '1') + ',' : ','; }
   $('bBell').hidden = !W.players[me].bell;
   if (sig !== cmdSig) {
     cmdSig = sig; let h = '';
-    for (let i = 0; i < 12; i++) { const s = S[i]; if (!s) { h += '<button class="cb empty" tabindex="-1"></button>'; continue; } const on = (s.t === 'build' && placing && placing.k === s.k) || (s.t === 'amove' && cmdMode === 'amove'); h += '<button class="cb ' + s.ic + ((s.cost && !afford(s.cost)) || s.why ? ' na' : '') + (on ? ' on' : '') + '" data-i="' + i + '" aria-label="' + esc(s.name) + '"><kbd>' + HOT[i] + '</kbd></button>'; }
+    for (let i = 0; i < 12; i++) { const s = S[i]; if (!s) { h += '<button class="cb empty" tabindex="-1"></button>'; continue; } const on = (s.t === 'build' && placing && placing.k === s.k) || (s.t === 'amove' && cmdMode === 'amove') || !!s.on; h += '<button class="cb ' + s.ic + ((s.cost && !afford(s.cost)) || s.why ? ' na' : '') + (on ? ' on' : '') + '" data-i="' + i + '" aria-label="' + esc(s.name) + '"><kbd>' + HOT[i] + '</kbd></button>'; }
     $('cmds').innerHTML = ensureIcons(h); $('tip').style.display = 'none';
   }
   if (!rdown && !panning) cv.style.cursor = placing || cmdMode ? 'crosshair' : 'default';
@@ -4020,6 +4198,11 @@ function makeIcons() {
   const add = (name, fn) => { const c = document.createElement('canvas'); c.width = c.height = 96; const x = c.getContext('2d'); fn(x); css += '.' + name + '{background-image:url(' + c.toDataURL() + ')}'; };
   add('ic-amove', x => { x.lineCap = 'round'; x.strokeStyle = '#e4e8ee'; x.lineWidth = 7; line(x, 26, 26, 70, 70); line(x, 70, 26, 26, 70); x.strokeStyle = '#d6ab4f'; x.lineWidth = 6; line(x, 20, 62, 34, 76); line(x, 76, 62, 62, 76); });
   add('ic-stop', x => { x.fillStyle = '#e2574c'; x.beginPath(); x.roundRect ? x.roundRect(28, 28, 40, 40, 6) : x.rect(28, 28, 40, 40); x.fill(); });
+  const shield = (x, col) => { x.fillStyle = col; x.beginPath(); x.moveTo(48, 18); x.quadraticCurveTo(62, 26, 74, 25); x.quadraticCurveTo(76, 60, 48, 78); x.quadraticCurveTo(20, 60, 22, 25); x.quadraticCurveTo(34, 26, 48, 18); x.fill(); x.strokeStyle = '#efe4c8'; x.lineWidth = 3.5; x.stroke(); };
+  const sword = (x, ang) => { x.save(); x.translate(48, 48); x.rotate(ang); x.fillStyle = '#e4e8ee'; x.beginPath(); x.moveTo(0, -34); x.lineTo(5, -26); x.lineTo(5, 14); x.lineTo(-5, 14); x.lineTo(-5, -26); x.fill(); x.fillStyle = '#d6ab4f'; x.fillRect(-13, 13, 26, 5); x.fillStyle = '#7a4a26'; x.fillRect(-3.5, 18, 7, 13); x.restore(); };
+  add('ic-st-0', x => { x.lineCap = 'round'; x.strokeStyle = '#e2574c'; x.lineWidth = 4; x.beginPath(); x.arc(48, 48, 36, 0, 6.2832); x.stroke(); sword(x, .7); });
+  add('ic-st-1', x => { shield(x, '#3a6aa8'); sword(x, 0); });
+  add('ic-st-2', x => { shield(x, '#5a5146'); x.fillStyle = '#efe4c8'; x.fillRect(32, 42, 32, 8); });
   add('ic-bell', x => { const g = x.createLinearGradient(30, 20, 66, 70); g.addColorStop(0, '#f6d27a'); g.addColorStop(1, '#a8741e'); x.fillStyle = g; x.beginPath(); x.moveTo(48, 18); x.bezierCurveTo(30, 18, 30, 40, 28, 58); x.lineTo(22, 66); x.lineTo(74, 66); x.lineTo(68, 58); x.bezierCurveTo(66, 40, 66, 18, 48, 18); x.fill(); x.fillStyle = '#6b4a14'; x.beginPath(); x.arc(48, 70, 6, 0, 7); x.fill(); x.strokeStyle = '#fbe6a6'; x.lineWidth = 3; x.beginPath(); x.moveTo(40, 26); x.quadraticCurveTo(35, 38, 35, 52); x.stroke(); });
   add('ic-clear', x => { x.fillStyle = '#74c365'; x.beginPath(); x.arc(48, 48, 26, 0, 7); x.fill(); x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = '#10200c'; x.lineWidth = 8; x.beginPath(); x.moveTo(35, 49); x.lineTo(45, 59); x.lineTo(63, 38); x.stroke(); });
   add('ic-release', x => { x.fillStyle = '#5b3d25'; x.fillRect(22, 22, 30, 52); x.fillStyle = '#231912'; x.fillRect(26, 26, 22, 48); x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = '#efe4c8'; x.lineWidth = 6; x.beginPath(); x.moveTo(44, 48); x.lineTo(76, 48); x.moveTo(65, 37); x.lineTo(76, 48); x.lineTo(65, 59); x.stroke(); });
@@ -4081,7 +4264,7 @@ cv.addEventListener('mousedown', e => {
   if (right) { if (placing || cmdMode) { placing = null; cmdMode = null; cmdSig = ''; updateHud(true); } else rdown = { x: e.clientX, y: e.clientY, vx: R.view.x, vz: R.view.z, moved: false, btn: e.button }; return; }
   if (e.button !== 0) return;
   if (placing) { tryPlace(e.shiftKey); updateHud(true); return; }
-  if (cmdMode === 'amove') { const ids = selEnts().filter(u => u.u && u.o === me).map(u => u.id), t = pickAt(mouse.x, mouse.y); if (t && foe(t.o)) issue({ c: 'attack', ids, t: t.id }); else issue({ c: 'amove', ids, x: mouse.wx | 0, y: mouse.wy | 0 }); mark(mouse.wx, mouse.wy, 0xff5a4a); sfx('ack'); cmdMode = null; cmdSig = ''; updateHud(true); return; }
+  if (cmdMode === 'amove') { const ids = selEnts().filter(u => u.u && u.o === me).map(u => u.id), t = pickAt(mouse.x, mouse.y); q = e.shiftKey ? 1 : 0; if (t && foe(t.o)) issue({ c: 'attack', ids, t: t.id, q }); else issue({ c: 'amove', ids, x: mouse.wx | 0, y: mouse.wy | 0, q }); mark(mouse.wx, mouse.wy, 0xff5a4a); sfx('ack'); if (!q) cmdMode = null; cmdSig = ''; updateHud(true); return; }
   mouse.down = true; mouse.sx = e.clientX; mouse.sy = e.clientY; mouse.drag = false;
 });
 window.addEventListener('mousemove', e => {
@@ -4096,7 +4279,7 @@ window.addEventListener('mousemove', e => {
   if (mmDrag) mmMove(e);
 });
 window.addEventListener('mouseup', e => {
-  if (rdown && e.button === rdown.btn) { const r = rdown; rdown = null; cv.style.cursor = placing || cmdMode ? 'crosshair' : 'default'; if (!r.moved && running && !demo && !over) smart(r.x, r.y, e.altKey); return; }
+  if (rdown && e.button === rdown.btn) { const r = rdown; rdown = null; cv.style.cursor = placing || cmdMode ? 'crosshair' : 'default'; if (!r.moved && running && !demo && !over) smart(r.x, r.y, e.altKey, e.shiftKey); return; }
   if (e.button === 1) panning = null; mmDrag = false; if (e.button !== 0) return;
   if (!mouse.down) return; mouse.down = false; if (mouse.drag) boxSelect(e.shiftKey); else clickSelect(e.shiftKey); mouse.drag = false;
 });
@@ -4141,7 +4324,7 @@ function mmMove(e) { const [x, z] = mmEvent(e); centerOn(x, z); refreshMouse(); 
 mm.addEventListener('mousedown', e => {
   if (demo) return; const [x, z] = mmEvent(e);
   if (e.button === 0 && e.altKey && !e.ctrlKey && pingable()) { sendPing(x, z); e.preventDefault(); return; }
-  if (e.button === 2 || e.ctrlKey) { const ids = selEnts().filter(u => u.u && u.o === me).map(u => u.id); if (ids.length) { issue({ c: 'move', ids, x: x | 0, y: z | 0 }); mark(x, z, 0x7dd56f); sfx('ack'); } }
+  if (e.button === 2 || e.ctrlKey) { const ids = selEnts().filter(u => u.u && u.o === me).map(u => u.id); if (ids.length) { issue({ c: 'move', ids, x: x | 0, y: z | 0, q: e.shiftKey ? 1 : 0 }); mark(x, z, 0x7dd56f); sfx('ack'); } }
   else if (e.button === 0) { mmDrag = true; mmMove(e); }
   e.preventDefault();
 });
@@ -4154,7 +4337,7 @@ $('info').addEventListener('mousedown', e => {
   if (q) { const b = selEnts()[0]; if (b) issue({ c: 'cancel', b: b.id, i: +q.dataset.cancel }); updateHud(true); }
   else if (p) setSel([+p.dataset.pick]);
 });
-function togglePause() { if (mode !== 'sp' || over) return; paused = !paused; $('pause').hidden = !paused; $('bPause').textContent = paused ? 'Resume' : 'Pause'; }
+function togglePause() { if (mode !== 'sp' || over) return; paused = !paused; if (paused) saveGame(); $('pause').hidden = !paused; $('bPause').textContent = paused ? 'Resume' : 'Pause'; }
 $('bIdle').addEventListener('click', nextIdle);
 $('bBell').addEventListener('click', toggleBell);
 $('bPause').addEventListener('click', togglePause);
@@ -4174,12 +4357,14 @@ function showDiffs() {
 }
 document.querySelectorAll('[data-diff]').forEach(b => b.addEventListener('click', () => { diffPick = DIFFN[b.dataset.diff] ? b.dataset.diff : 'normal'; try { localStorage.setItem('emberhold.diff', diffPick); } catch (e) { } showDiffs(); sfx('sel'); }));
 function startSolo() {
-  initAudio();
+  initAudio(); showMsgMenu('');
   const seed = seeds[mapPick];
   newGame({ mode: 'sp', seed, diff: diffPick, map: mapPick }); sfx('done');
   seeds[mapPick] = newSeed(); drawPreviews();
 }
 $('bPlay').addEventListener('click', startSolo);
+$('bCont').addEventListener('click', continueGame);
+{ const s = readSave(); if (s && s.info && s.info.tick > 0 && s.world) saveInfo = s.info; showSave(); }
 const inMainMenu = () => demo && !$('menu').hidden && !$('mMain').hidden && !inRoom();
 function showMaps() { document.querySelectorAll('[data-map]').forEach(b => { b.classList.toggle('on', b.dataset.map === mapPick); b.setAttribute('aria-pressed', b.dataset.map === mapPick); }); }
 
@@ -4566,7 +4751,8 @@ function netCheck(now) {
 }
 /* A host closing the tab takes the room with it, so tell the guest at once instead of leaving them waiting.
    A guest doesn't: the host keeps their seat for 90 s, so a reloaded tab can rejoin the match with the same code. */
-addEventListener('pagehide', () => { if (net && role === 'host') net.send({ t: 'bye' }); });
+addEventListener('pagehide', () => { saveGame(); if (net && role === 'host') net.send({ t: 'bye' }); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveGame(); });
 /* Hosts keep the game running while their tab is in the background, so the guest doesn't freeze. */
 let hidT = 0;
 try {
@@ -4634,7 +4820,7 @@ function boot() {
   $('boot').hidden = true; window.__booted = 1;
   requestAnimationFrame(frame);
 }
-window.__game = { get W() { return W; }, get vis() { return vis; }, get R() { return R; }, get net() { return net; }, get mode() { return mode; }, newGame, issue, centerOn, hold: v => { simHold = !!v; }, reveal: v => { reveal = !!v; updateFog(); }, advance: n => { for (let i = 0; i < n && !over; i++) stepSim(); }, state: () => ({ mode, me, over, sel, zoom: R.view.zoom, view: { x: R.view.x, z: R.view.z }, placing, paused }),
+window.__game = { get W() { return W; }, get vis() { return vis; }, get R() { return R; }, get net() { return net; }, get mode() { return mode; }, newGame, issue, centerOn, saveGame, continueGame, hold: v => { simHold = !!v; }, reveal: v => { reveal = !!v; updateFog(); }, advance: n => { for (let i = 0; i < n && !over; i++) stepSim(); }, state: () => ({ mode, me, over, sel, zoom: R.view.zoom, view: { x: R.view.x, z: R.view.z }, placing, paused }),
   room: () => ({ role, peerIn, names: names.slice(), lobbyMap, lobbySeed, seeds: Object.assign({}, seeds), demoSig, wantRematch: wantRematch.slice(), version: VER, rtt: net && net.rtt ? net.rtt() : null, snapEvery, snaps: snapN, playDelay: Math.round(play.delay), chat: chatLines.map(l => l.el.textContent), pings: mapPings.map(p => ({ o: p.o, x: p.x, y: p.y })) }) };
 setTimeout(boot, 30);
 })();
