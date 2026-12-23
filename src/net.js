@@ -76,32 +76,33 @@ const ERR_TEXT = { 'peer-unavailable': 'No game found with that code. Check the 
    Both sides send a heartbeat every second. quiet() is how long the other side has been silent; after DEAD ms the link is closed and treated as dropped.
    Each heartbeat carries the sender's clock and comes straight back ('hp'), which gives the round-trip time shown next to the link type. It travels
    behind any snapshots already queued, so it shows the delay players actually feel. */
-const HB = 1000, DEAD = 12000, STALE = 5000;
+const HB = 1000, DEAD = 12000, MAXLINKS = 8;
 const put = (c, m) => { try { c.send(JSON.stringify(m)); } catch (e) { } };
 const dec = d => { if (typeof d !== 'string') return d && typeof d === 'object' ? d : null; try { return JSON.parse(d); } catch (e) { return null; } };
 function rttMeter() {   // median of the last five round trips, in ms
   const a = [];
   return { add(v) { if (v >= 0 && v < 60000) { a.push(v); if (a.length > 5) a.shift(); } }, get() { if (!a.length) return null; const s = a.slice().sort((x, y) => x - y); return s[s.length >> 1]; }, reset() { a.length = 0; } };
 }
-function keeper(get) {
+function keeper(list) {   // list(): the connections to keep alive
   let last = performance.now(), hbAt = 0;
   return setInterval(() => {
-    const now = performance.now(), c = get();
-    if (c && now - last > 2500) c.rx = now;   // this tab was frozen (sleep, a long load): give the other side a fresh grace period
-    last = now;
-    if (!c || !c.open) return;
-    if (now - hbAt >= HB - 50) { hbAt = now; put(c, { t: 'hb', s: Math.round(now) }); }
-    if (now - c.rx > DEAD) try { c.close(); } catch (e) { }   // emits 'close', which reports the drop
+    const now = performance.now(), cs = list(), frozen = now - last > 2500, beat = now - hbAt >= HB - 50; last = now; if (beat) hbAt = now;
+    for (const c of cs) {
+      if (frozen) c.rx = now;   // this tab was frozen (sleep, a long load): give the other side a fresh grace period
+      if (!c.open) continue;
+      if (beat) put(c, { t: 'hb', s: Math.round(now) });
+      if (now - c.rx > DEAD) try { c.close(); } catch (e) { }   // emits 'close', which reports the drop
+    }
   }, 500);
 }
-function wireConn(c, isCur, h, onOpen, meter) {
+function wireConn(c, isCur, onData, onOpen, meter) {
   c.rx = performance.now();
   c.on('open', () => { c.rx = performance.now(); onOpen(); });
   c.on('data', d => {
     c.rx = performance.now(); const m = dec(d); if (!m) return;
     if (m.t === 'hb') { if (typeof m.s === 'number') put(c, { t: 'hp', s: m.s }); return; }
     if (m.t === 'hp') { if (isCur() && typeof m.s === 'number') meter.add(performance.now() - m.s); return; }
-    if (isCur()) h.data(m);
+    if (isCur()) onData(m);
   });
   c.on('error', () => { });
 }
@@ -114,29 +115,33 @@ function reconnector(get, isClosed) {
   };
 }
 
-/* Hosting: register PREFIX + code and wait. h: { code(c), connect(), data(msg), drop(), error(type) } */
+/* Hosting: register PREFIX + code and wait. Up to MAXLINKS browsers may connect; who gets a seat is the game's business, not decided here.
+   Each has a number (pid). h: { code(c), data(msg, pid), drop(pid), error(type) } */
 function host(h) {
-  let peer = null, conn = null, closed = false, code = null, registered = false;
-  const meter = rttMeter();
-  const S = { kind: 'p2p', role: 'host', get code() { return code; }, ready: () => !!(conn && conn.open), send: m => { if (conn && conn.open) put(conn, m); }, quiet: () => conn && conn.open ? performance.now() - conn.rx : 0, link: () => linkKind(conn), rtt: () => conn && conn.open ? meter.get() : null, kick, close, debugConn: () => conn };
-  const ka = keeper(() => conn), rc = reconnector(() => peer, () => closed);
+  let peer = null, closed = false, code = null, registered = false, lastPid = 0;
+  const links = new Map();   // pid -> { c, meter }
+  const at = pid => pid == null ? links.values().next().value : links.get(pid), up = pid => { const l = at(pid); return l && l.c.open ? l : null; };
+  const S = {
+    kind: 'p2p', role: 'host', get code() { return code; }, ready: pid => !!up(pid),
+    send: (m, pid) => { const l = up(pid); if (l) put(l.c, m); },
+    sendTo: (pids, m) => { const t = JSON.stringify(m); for (const pid of pids) { const l = pid != null && up(pid); if (l) try { l.c.send(t); } catch (e) { } } },
+    quiet: pid => { const l = up(pid); return l ? performance.now() - l.c.rx : 0; }, link: pid => linkKind((at(pid) || {}).c), rtt: pid => { const l = up(pid); return l ? l.meter.get() : null; },
+    kick, close, debugConn: pid => (at(pid) || {}).c };
+  const ka = keeper(() => Array.from(links.values(), l => l.c)), rc = reconnector(() => peer, () => closed);
   function attach(c) {
-    const old = conn; conn = c; meter.reset();
-    if (old) try { old.close(); } catch (e) { }   // a stale seat being replaced: its close event no longer counts
-    wireConn(c, () => c === conn, h, () => { if (c === conn) h.connect(); }, meter);
-    c.on('close', () => { if (c === conn && !closed) { conn = null; h.drop(); } });
+    if (links.size >= MAXLINKS) { c.on('open', () => { put(c, { t: 'full', why: 'room' }); setTimeout(() => { try { c.close(); } catch (e) { } }, 500); }); return; }
+    const pid = ++lastPid, l = { c, meter: rttMeter() }, cur = () => links.get(pid) === l; links.set(pid, l);
+    wireConn(c, cur, m => h.data(m, pid), () => { }, l.meter);
+    c.on('close', () => { if (cur() && !closed) { links.delete(pid); h.drop(pid); } });
+    setTimeout(() => { if (cur() && !c.open) { links.delete(pid); try { c.close(); } catch (e) { } } }, 30000);   // it never got through
   }
-  /* Free the seat without reporting a drop: used for a friend whose page is a different version. */
-  function kick() { const c = conn; conn = null; meter.reset(); if (c) try { c.close(); } catch (e) { } }
+  /* Let a browser go without reporting a drop: a different version, no free seat, or one replaced by the same player's new connection. */
+  function kick(pid) { const l = links.get(pid); links.delete(pid); if (l) try { l.c.close(); } catch (e) { } }
   function open() {
     code = randomCode(); registered = false;
     const p = peer = new window.Peer(PREFIX + code, peerOptions());
     p.on('open', () => { if (p !== peer || closed) return; rc.ok(); if (!registered) { registered = true; h.code(code); } });
-    p.on('connection', c => {
-      // Someone else is already playing: a live seat (heard from recently) is kept and the newcomer told the room is full.
-      if (conn && conn.open && performance.now() - conn.rx < STALE) { c.on('open', () => { put(c, { t: 'full' }); setTimeout(() => { try { c.close(); } catch (e) { } }, 500); }); return; }
-      attach(c);
-    });
+    p.on('connection', attach);
     p.on('disconnected', () => { if (p === peer && !closed && !p.destroyed) rc.lost(); });
     p.on('error', e => {
       if (p !== peer || closed) return;
@@ -145,22 +150,22 @@ function host(h) {
       h.error(e.type);
     });
   }
-  function close() { closed = true; clearInterval(ka); rc.stop(); try { if (conn) conn.close(); } catch (e) { } try { if (peer) peer.destroy(); } catch (e) { } }
+  function close() { closed = true; clearInterval(ka); rc.stop(); for (const l of links.values()) try { l.c.close(); } catch (e) { } links.clear(); try { if (peer) peer.destroy(); } catch (e) { } }
   loadPeer().then(() => { if (!closed) open(); }, e => h.error(e.message));
   return S;
 }
-/* Joining: connect to a host's code; rejoin() tries again after a drop. h as for host() */
+/* Joining: connect to a host's code; rejoin() tries again after a drop. h: { connect(), data(msg), drop(), error(type) } */
 function join(codeIn, h) {
   const code = cleanCode(codeIn); let peer = null, conn = null, closed = false, timer = 0, dialAt = 0;
   const meter = rttMeter();
   const S = { kind: 'p2p', role: 'guest', code, ready: () => !!(conn && conn.open), send: m => { if (conn && conn.open) put(conn, m); }, quiet: () => conn && conn.open ? performance.now() - conn.rx : 0, link: () => linkKind(conn), rtt: () => conn && conn.open ? meter.get() : null, close, rejoin, debugConn: () => conn };
-  const ka = keeper(() => conn), rc = reconnector(() => peer, () => closed);
+  const ka = keeper(() => conn ? [conn] : []), rc = reconnector(() => peer, () => closed);
   function dial() {
     if (closed || !peer || peer.destroyed) return;
     if (peer.disconnected) { rc.lost(); return; }   // 'open' fires again after reconnecting, and dials then
     const c = peer.connect(PREFIX + code, { reliable: true, serialization: 'raw' }); conn = c; dialAt = performance.now(); meter.reset();
     clearTimeout(timer); timer = setTimeout(() => { if (c === conn && !c.open && !closed) h.error('timeout'); }, 12000);
-    wireConn(c, () => c === conn, h, () => { if (c !== conn) { try { c.close(); } catch (e) { } return; } clearTimeout(timer); S.wasConnected = true; h.connect(); }, meter);
+    wireConn(c, () => c === conn, m => h.data(m), () => { if (c !== conn) { try { c.close(); } catch (e) { } return; } clearTimeout(timer); S.wasConnected = true; h.connect(); }, meter);
     c.on('close', () => { if (c === conn && !closed) { conn = null; h.drop(); } });
   }
   function rejoin() {
@@ -179,22 +184,45 @@ function join(codeIn, h) {
   }, e => h.error(e.message));
   return S;
 }
-/* LAN relay server: the first browser to connect hosts, the second joins; if the host leaves, the server makes the other browser the host.
-   h: { role(r, urls), peer(on), full(), data(msg), drop() } */
+/* LAN relay server: the first browser to connect hosts, the others join; if the host leaves, the server makes the next browser the host.
+   The host's messages carry the numbers of the browsers they are for ("2,3|{...}", or * for all) and arrive with the sender's number, so the
+   server passes them on without reading them. h: { role(r, urls), gone(), full(), data(msg, pid), drop(pid) }: for a host, drop(pid) is a browser
+   that went away; drop() without a number means the server itself can't be reached. gone() tells a guest that the host went away. */
 function lan(h) {
-  let ws = null, closed = false, role = null;
-  try { ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host); } catch (e) { setTimeout(() => h.drop(), 0); return { kind: 'lan', ready: () => false, send() { }, close() { }, link: async () => 'server', rtt: () => null }; }
-  const meter = rttMeter(), out = m => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); };
-  const iv = setInterval(() => out({ t: 'hb', s: Math.round(performance.now()) }), HB);   // the server drops it while nobody else is connected
-  const S = { kind: 'lan', get role() { return role; }, ready: () => ws && ws.readyState === 1, send: out, link: async () => 'server', rtt: () => meter.get(), close: () => { closed = true; clearInterval(iv); try { ws.onclose = null; ws.close(); } catch (e) { } } };
-  ws.onmessage = m => {
-    let d; try { d = JSON.parse(m.data); } catch (e) { return; }
-    if (d.t === 'hb') { if (typeof d.s === 'number') out({ t: 'hp', s: d.s }); return; }
-    if (d.t === 'hp') { if (typeof d.s === 'number') meter.add(performance.now() - d.s); return; }
-    if (d.t === 'role') { role = d.role; h.role(d.role, d.urls); } else if (d.t === 'peer') { meter.reset(); h.peer(!!d.on); } else if (d.t === 'full') h.full(); else h.data(d);
-  };
-  ws.onclose = () => { clearInterval(iv); if (!closed) h.drop(); };
-  return S;
+  let ws = null, closed = false, role = null, hostRx = performance.now(); const links = new Map();   // host: pid -> { rx, meter }
+  const mine = rttMeter(), link = pid => pid == null ? links.values().next().value : links.get(pid);
+  const raw = t => { if (ws && ws.readyState === 1) ws.send(t); }, out = (m, pid) => raw((role === 'host' ? (pid == null ? '*' : pid) + '|' : '') + JSON.stringify(m));
+  let last = performance.now();
+  const iv = setInterval(() => {
+    const now = performance.now(); if (now - last > 2500) { hostRx = now; for (const l of links.values()) l.rx = now; } last = now;
+    if (role) out({ t: 'hb', s: Math.round(now) });   // the server drops it while nobody else is connected
+  }, HB);
+  const S = {
+    kind: 'lan', get role() { return role; }, ready: pid => !!(ws && ws.readyState === 1) && (role !== 'host' || pid == null || links.has(pid)), send: out,
+    sendTo: (pids, m) => { const p = pids.filter(x => links.has(x)); if (p.length) raw(p.join(',') + '|' + JSON.stringify(m)); },
+    quiet: pid => { if (!ws || ws.readyState !== 1) return 0; if (role !== 'host') return performance.now() - hostRx; const l = link(pid); return l ? performance.now() - l.rx : 0; },
+    link: async () => 'server', rtt: pid => { if (role !== 'host') return mine.get(); const l = link(pid); return l ? l.meter.get() : null; },
+    kick: pid => { links.delete(pid); if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'kick', id: pid })); },
+    rejoin: () => { if (!closed && (!ws || ws.readyState > 1)) dial(); }, close: () => { closed = true; clearInterval(iv); try { ws.onclose = null; ws.close(); } catch (e) { } }, debugConn: () => ws };
+  function dial() {
+    let w; try { w = ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host); } catch (e) { setTimeout(() => { if (!closed) h.drop(); }, 0); return; }
+    w.onmessage = m => {
+      if (w !== ws || closed) return; let t = m.data, pid = null;
+      if (typeof t !== 'string') return;
+      if (t[0] !== '{') { const i = t.indexOf('|'); pid = +t.slice(0, i); t = t.slice(i + 1); }
+      let d; try { d = JSON.parse(t); } catch (e) { return; }
+      if (pid != null) { const l = links.get(pid); if (!l) return; l.rx = performance.now(); } else hostRx = performance.now();
+      const meter = pid != null ? links.get(pid).meter : mine;
+      if (d.t === 'hb') { if (typeof d.s === 'number') out({ t: 'hp', s: d.s }, pid); return; }
+      if (d.t === 'hp') { if (typeof d.s === 'number') meter.add(performance.now() - d.s); return; }
+      if (pid != null) { h.data(d, pid); return; }
+      if (d.t === 'role') { role = d.role; links.clear(); mine.reset(); for (const id of d.ids || []) links.set(id, { rx: performance.now(), meter: rttMeter() }); h.role(d.role, d.urls); }
+      else if (d.t === 'peer') { if (d.on) links.set(d.id, { rx: performance.now(), meter: rttMeter() }); else if (links.delete(d.id)) h.drop(d.id); }
+      else if (d.t === 'gone') h.gone(); else if (d.t === 'srvfull') h.full(); else h.data(d);
+    };
+    w.onclose = () => { if (w !== ws || closed) return; links.clear(); h.drop(); };
+  }
+  dial(); return S;
 }
 return { host, join, lan, cleanCode, LINK_TEXT, LOCAL, ERR_TEXT, loadPeer, VER, latestVersion, playback };
 })();

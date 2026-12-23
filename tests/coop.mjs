@@ -36,7 +36,7 @@ try {
 
   // the host picks the team game and River; the guest's room follows
   await ev(A, () => { document.querySelector('[data-team="4"]').click(); document.querySelector('#lobMaps [data-map="river"]').click(); });
-  await B.page.waitForFunction(() => /two computers/.test(document.getElementById('lobTeamG').textContent) && /River/.test(document.getElementById('lobMapG').textContent), null, { timeout: 60000 });
+  await B.page.waitForFunction(() => /2 v 2, with two computers/.test(document.getElementById('lobTeamG').textContent) && /River/.test(document.getElementById('lobMapG').textContent), null, { timeout: 60000 });
   const seatsA = (await text(A, 'seats')).replace(/\s+/g, ' '), seatsB = (await text(B, 'seats')).replace(/\s+/g, ' ');
   ok(/Your team.*Ana.*Ben.*Against you.*Computer.*Green.*Standard.*Computer.*Yellow/.test(seatsA) && /Computer.*Yellow/.test(seatsB), 'both rooms list the teams: "' + seatsA + '"');
   ok(await ev(A, () => !document.getElementById('lobDiff').hidden && document.querySelector('[data-tdiff="normal"]').classList.contains('on')), 'the host can pick the computers\' difficulty, Standard (suggested) by default');
@@ -113,7 +113,7 @@ try {
   await ev(A, () => { const b = document.getElementById('bRematch'); if (b) b.click(); });
   await A.page.waitForFunction(() => !document.getElementById('mLobby').hidden, null, { timeout: 60000 });
   await B.page.waitForFunction(() => !document.getElementById('mLobby').hidden, null, { timeout: 60000 });
-  ok((await room(A)).seeds.river !== rs && /two computers/.test(await text(B, 'lobTeamG')), 'back in the room: still a team game, on fresh land');
+  ok((await room(A)).seeds.river !== rs && /2 v 2, with two computers/.test(await text(B, 'lobTeamG')), 'back in the room: still a team game, on fresh land');
   await click(A, 'bStart');
   await B.page.waitForFunction(() => window.__game.mode === 'guest' && window.__game.W.ents.size > 12 && !window.__game.W.players[1].out, null, { timeout: 180000 });
   await sleep(3000);

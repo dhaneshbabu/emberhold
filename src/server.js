@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-/* Emberhold LAN server: serves the game page and relays messages between two browsers on the same network.
-   The first browser hosts the room (lobby, map, Start); if it leaves, the other browser becomes the host.
+/* Emberhold LAN server: serves the game page and relays messages between the browsers of up to four players on the same network.
+   The first browser hosts the room (lobby, map, Start); if it leaves, the next one becomes the host.
    Usage: node emberhold-server.js [port]     No other files or packages are needed. */
 'use strict';
 const http = require('http'), crypto = require('crypto'), os = require('os');
@@ -54,33 +54,43 @@ class Client {
   }
 }
 
-/* ---------- two seats: the first browser hosts, the second joins ---------- */
-const seat = { host: null, guest: null };
+/* ---------- one host, any number of guests up to MAX ----------
+   Guests talk only to the host. A guest's message reaches the host as "id|message"; the host writes "id,id|message" (or "*|message" for all
+   guests), and the server passes the message on as it is. Who may play is decided by the host's browser. */
+const MAX = 8, guests = new Map(); let hostC = null, lastId = 0;
+const roleMsg = c => c === hostC ? { t: 'role', role: 'host', ids: [...guests.keys()], urls: urls() } : { t: 'role', role: 'guest', urls: urls() };
+function fromHost(msg) {
+  if (msg[0] === '{') { let d; try { d = JSON.parse(msg); } catch (e) { return; } if (d.t === 'kick') { const g = guests.get(d.id); if (g) { guests.delete(d.id); g.close(); } } return; }
+  const i = msg.indexOf('|'); if (i < 1) return; const to = msg.slice(0, i), f = frame(msg.slice(i + 1));   // one frame, written to each
+  for (const g of to === '*' ? guests.values() : to.split(',').map(x => guests.get(+x))) if (g && g.open) try { g.s.write(f); } catch (e) { }
+}
 server.on('upgrade', (req, socket) => {
   const key = req.headers['sec-websocket-key'];
   if (!key || String(req.headers.upgrade).toLowerCase() !== 'websocket') { socket.destroy(); return; }
   const accept = crypto.createHash('sha1').update(key + GUID).digest('base64');
   socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + accept + '\r\n\r\n');
-  socket.setNoDelay(true);
-  const c = new Client(socket);
-  if (!seat.host) c.role = 'host'; else if (!seat.guest) c.role = 'guest';
-  if (!c.role) { c.send({ t: 'full' }); setTimeout(() => c.close(), 200); return; }
-  seat[c.role] = c; c.send({ t: 'role', role: c.role, urls: urls() });
-  console.log(c.role === 'host' ? 'First player connected (hosting).' : 'Second player connected. The host can start the match.');
-  if (seat.host && seat.guest) seat.host.send({ t: 'peer', on: true });
-  socket.on('data', d => c.feed(d, msg => { const other = c.role === 'host' ? seat.guest : seat.host; if (other) other.send(msg); }));
+  socket.setNoDelay(true); socket.setKeepAlive(true, 5000);
+  const c = new Client(socket); c.id = ++lastId;
+  if (guests.size >= MAX) { c.send({ t: 'srvfull' }); setTimeout(() => c.close(), 200); return; }
+  if (!hostC) hostC = c; else guests.set(c.id, c);
+  c.send(roleMsg(c));
+  console.log(c === hostC ? 'First player connected (hosting).' : 'Player ' + (guests.size + 1) + ' connected.');
+  if (c !== hostC) hostC.send({ t: 'peer', on: true, id: c.id });
+  socket.on('data', d => c.feed(d, msg => { if (c === hostC) fromHost(msg); else if (hostC && guests.get(c.id) === c) hostC.send(c.id + '|' + msg); }));
   const gone = () => {
-    if (seat[c.role] !== c) return; seat[c.role] = null; c.open = false;
-    const other = c.role === 'host' ? seat.guest : seat.host;
-    console.log((c.role === 'host' ? 'Host' : 'Second player') + ' disconnected.' + (other && c.role === 'host' ? ' The other player is now the host.' : ''));
-    if (other) { other.send({ t: 'peer', on: false }); if (c.role === 'host') { seat.guest = null; seat.host = other; other.role = 'host'; other.send({ t: 'role', role: 'host', urls: urls() }); } }
+    c.open = false;
+    if (c === hostC) {
+      hostC = null; const next = guests.values().next().value; console.log('Host disconnected.' + (next ? ' The next player is now the host.' : ''));
+      if (!next) return; for (const g of guests.values()) g.send({ t: 'gone' });
+      guests.delete(next.id); hostC = next; hostC.send(roleMsg(hostC)); for (const g of guests.values()) g.send(roleMsg(g));
+    } else if (guests.get(c.id) === c) { guests.delete(c.id); console.log('A player disconnected.'); if (hostC) hostC.send({ t: 'peer', on: false, id: c.id }); }
   };
   socket.on('close', gone); socket.on('error', gone);
 });
 
 server.listen(PORT, () => {
-  console.log('Emberhold server is running. Both players open one of these addresses in a browser on this network:');
+  console.log('Emberhold server is running. Every player opens one of these addresses in a browser on this network:');
   for (const u of urls()) console.log('  ' + u);
-  console.log('Then choose "Two players on this network". Press Ctrl+C to stop.');
+  console.log('Then choose "Players on this network". Press Ctrl+C to stop.');
 });
 server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? 'Port ' + PORT + ' is busy. Try: node emberhold-server.js 8081' : e.message); process.exit(1); });

@@ -17,15 +17,17 @@ It runs in any recent desktop browser. Nothing to install, no account needed. A 
 
 Your game against the computer is saved in the browser as you play, and when you leave it, close the tab or reload the page. *Continue your game* on the menu picks it up, paused. Only the latest game is kept, and starting a new one replaces it.
 
-**Against a friend over the internet:** both open the link above, type a name if you like, and choose *Online with a room code*. One of you clicks *Host a game* and reads out the 4-letter code. The other types it in and lands in the room. The host sees who joined, picks the map and presses *Start*. When the game ends, *Rematch* takes you both back to the room for another round.
+**With friends over the internet:** everyone opens the link above, types a name if they like, and chooses *Online with a room code*. One of you clicks *Host a game* and reads out the 4-letter code; up to three others type it in and land in the room. The host picks the map and presses *Start*. When the game ends, *Rematch* takes everyone back to the room for another round.
 
-**Together against the computer:** in the room the host can switch the game from *Against each other* to *Both of you against two computers*, and pick how hard the computers play (Standard is a good start). Four towns share the map: you and your friend (Blue and Red) hold two neighbouring corners and see everything the other sees, against Green and Yellow in the other two. On River the water runs between the two teams. Each computer goes after the nearest enemy town. When a Town Center falls, that player's army fights on and their towers keep shooting, but they can't build or train any more, and whatever they have or still gather goes to their ally. A team loses as soon as both its Town Centers are down. If your friend leaves, or doesn't come back within 90 seconds, their army and town become yours.
+**1 v 1 or 2 v 2:** a room starts as 1 v 1. The host can switch it to 2 v 2, and a third player joining does that by itself. Four towns then share the map: Blue and Red hold two neighbouring corners against Green and Yellow in the other two (on River the water runs between the teams). Click *Sit here* to take a free seat; the host can move anyone with *Move*. A computer plays every seat nobody takes, so two people can play together against two computers, or against each other with a computer ally each; the host picks how hard the computers play (Standard is a good start). Allies see everything the other sees. Each computer goes after the nearest enemy town. When a Town Center falls, that player's army fights on and their towers keep shooting, but they can't build or train any more, and whatever they have or still gather goes to their ally. A team loses as soon as both its Town Centers are down.
 
-During a game, press Enter to chat, and Option-click (Alt-click on Windows) the map or the minimap to ping a spot for your friend.
+**When someone drops or leaves:** the game pauses for everyone for up to 90 seconds while they reconnect, which happens by itself. If they closed the tab, they can open the page again and type the same code to get their own seat back. The host can also go on without them, and does so after the 90 seconds: their army and town then go to their teammate. If a whole team has left, the other one wins. In 1 v 1 a player who doesn't come back loses. The match runs in the host's browser, so it ends if the host leaves.
 
-The two browsers talk to each other directly once the code has introduced them. When a network won't allow that, traffic goes through a free relay instead, and the label at the top shows *Relayed (may lag)*. Next to it is the round trip to your friend in milliseconds. If a connection drops, the game pauses for up to 90 seconds while it reconnects. A friend who closed the tab can open the page again and type the same code to get back into the same match.
+During a game, press Enter to chat, and Option-click (Alt-click on Windows) the map or the minimap to ping a spot. In 2 v 2 with people on both sides, messages go to your ally unless you press Tab to switch to everyone; pings only ever go to your ally.
 
-Both players need the same version of the page. If one of you has an old copy open, joining doesn't start a broken game: the game says who needs to refresh the page (⌘R on a Mac, Ctrl+R on Windows).
+Each browser talks directly to the host's once the code has introduced them. When a network won't allow that, traffic goes through a free relay instead, and the label at the top shows *Relayed (may lag)*. Next to it is the round trip in milliseconds (the host sees one for each guest).
+
+Everyone needs the same version of the page. If one of you has an old copy open, joining doesn't start a broken game: the game says who needs to refresh the page (⌘R on a Mac, Ctrl+R on Windows).
 
 **On the same Wi-Fi without the internet:** one computer runs the small server in `server/`:
 
@@ -33,7 +35,7 @@ Both players need the same version of the page. If one of you has an old copy op
 node server/emberhold-server.js
 ```
 
-It needs only Node.js (version 16 or newer) and no other files: the 3D engine is inside it, so the network doesn't need internet access. (Without internet the page uses your computer's own fonts.) It prints an address like `http://192.168.1.20:8080`. Both players open that address and choose *Two players on this network*. The first one in hosts: they pick the map and press *Start*.
+It needs only Node.js (version 16 or newer) and no other files: the 3D engine is inside it, so the network doesn't need internet access. (Without internet the page uses your computer's own fonts.) It prints an address like `http://192.168.1.20:8080`. Two to four players open that address and choose *Players on this network*. The first one in hosts: they pick the map and press *Start*. If the host leaves, the next player becomes the host of a new room.
 
 The in-game *How to play* screen lists every control. A few worth knowing: QWER / ASDF / ZXCV press the buttons in the order grid, B rings the town bell (villagers shelter and the Town Center fires more arrows), and G shows the frame rate.
 
@@ -66,7 +68,7 @@ The game is a single HTML page with no build step at runtime. The page is assemb
 
 Three.js 0.160 loads from jsDelivr on the website; the LAN server carries its own copy (`vendor/`). PeerJS 1.5.5 is bundled in `vendor/`, because the online mode needs it from the same site.
 
-In online games the host's browser runs the simulation and sends the guest a snapshot of every unit and building: 20 times a second when both browsers are on the same network, 10 times a second over the internet. The guest sends back its orders. The guest plays snapshots a little behind the host's clock so that movement stays smooth when they arrive unevenly; how far behind adapts to how unevenly they arrive, from about 40 ms on a quiet home network to a few hundred when the link is jittery or the host's frame rate drops. The host's game clock follows the wall clock even when its frame rate drops, so a slow laptop doesn't slow the match down for both players.
+In games with friends the host's browser runs the simulation and sends each guest a snapshot of every unit and building: 20 times a second when all browsers are on the same network, 10 times a second otherwise. With four players at full population that is about 14 KB a snapshot, so roughly 7 Mbit/s from the host to three guests. Guests send back their orders. A guest plays snapshots a little behind the host's clock so that movement stays smooth when they arrive unevenly; how far behind adapts to how unevenly they arrive, from about 40 ms on a quiet home network to a few hundred when the link is jittery or the host's frame rate drops. The host's game clock follows the wall clock even when its frame rate drops, so a slow laptop doesn't slow the match down for everyone.
 
 On the same Wi-Fi, *Online with a room code* connects the two browsers directly inside your home network (the top bar says *Direct over Wi-Fi*): the internet is only used for the first handshake. *Relayed* appears only when the browsers can't reach each other directly, typically when the players are on different internet connections and a provider shares one public address among many customers (carrier-grade NAT, common on mobile data). Wi-Fi networks that stop devices from seeing each other, such as many guest networks, block same-network play altogether.
 
@@ -93,7 +95,8 @@ node tools/pw.mjs tests/smoke.mjs   # loads the page and plays a few minutes
 node tools/pw.mjs tests/previews.mjs # the main menu: map pictures, the backdrop follows the pick, difficulty then Start game or Enter
 node tools/pw.mjs tests/control.mjs # stances and queued orders with real clicks and keys, reload and Continue
 node tests/online.mjs               # tabs against a local PeerServer: lobby and its shared map layout, host speed, round trip, chat, pings, orders, full room, stall, drop and rejoin, rematch
-node tests/coop.mjs                 # two tabs together against two computers: room, shared layout, shared vision, a fallen Town Center, a friend who leaves
+node tests/coop.mjs                 # two people together against two computers: room, shared layout, shared vision, a fallen Town Center, a friend who leaves
+node tests/four.mjs                 # four people in four tabs, by room code and on LAN: seats, orders, ally chat and pings, drops, taking over, leaving, rematch
 node tests/version.mjs              # old, out-of-date and current pages meeting each other
 node tests/lan.mjs                  # two tabs through the LAN server: lobby, orders, chat, rematch
 node tests/lan-offline.mjs          # the LAN page with no internet access

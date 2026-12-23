@@ -149,7 +149,7 @@ function create(canvas, opts) {
       wm.renderOrder = 1; wm.userData.own = true;
     }
     buildTrees(); buildRes(); buildDecor(); buildShore();
-    const orig = Sim.genMap(sd, W.map).tiles; for (let i = 0; i < N; i++) if (orig[i] === Sim.TREE && W.tiles[i] !== Sim.TREE) addStump(i);
+    const orig = Sim.genMap(sd, W.map, W.n).tiles; for (let i = 0; i < N; i++) if (orig[i] === Sim.TREE && W.tiles[i] !== Sim.TREE) addStump(i);
   }
   /* Oaks, pines, birches, beeches and young trees, each a little different in size and colour. */
   function variant(x, y) { const h = TEX3.h2(x, y, seed + 3), h2 = TEX3.h2(y, x, seed + 5); if (h < .07) return 2; if (h2 < .1) return 4; if (TEX3.fbm(x / 7, y / 7, seed + 11, 2) > .54) return 1; return h2 < .58 ? 0 : 3; }

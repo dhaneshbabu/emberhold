@@ -161,10 +161,19 @@ table.stats th{color:var(--muted);font-weight:500;font-size:13px}
 #lobMapG[hidden],#lobMaps[hidden],.choices[hidden],#lobTeam[hidden],#lobDiff[hidden],#lobTeamG[hidden]{display:none}
 .tmodes .mapb{padding:8px 8px;font-size:14.5px}
 .tmodes .mapb span{white-space:normal}
+.tmodes small{font-weight:400;color:var(--muted);font-size:12.5px}
 .tdiffs{margin-top:6px}
 .tdiffs .mapb{flex-direction:row;justify-content:center;gap:6px;padding:6px 6px}
 .tdiffs small{font-weight:400;color:var(--muted);font-size:12px}
 #lobTeamG{margin:0;font-weight:700;color:var(--vellum)}
+.seats.four .seat{padding:6px 8px 6px 12px}
+.seat b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.seat small{white-space:nowrap}
+.seat .sit{margin-left:auto;flex:none;background:none;border:1px solid #6b5a3a;border-radius:3px;padding:3px 10px;font-weight:700;font-size:13.5px;color:#e6dbc0}
+.seat .ms+.sit{margin-left:0}
+.seat .sit:hover{border-color:var(--gold);color:#fff}
+.seat.mv{border-color:var(--gold);background:rgba(70,54,30,.95)}
+.mapb:disabled{opacity:.45;cursor:default}
 .seats .tm{list-style:none;margin:4px 0 -2px;color:var(--muted);font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
 .seat.cpu{color:#d8cdb2;border-style:dashed}
 #lobText{margin-top:12px}
@@ -184,9 +193,12 @@ body.demo #chat{bottom:20px}
 .cl{background:rgba(12,9,6,.86);border:1px solid #4a3d28;border-radius:3px;padding:3px 9px;line-height:1.35;max-width:100%;overflow-wrap:anywhere}
 .cl[hidden]{display:none}
 .cl b{margin-right:6px}
-#chatF{width:100%;pointer-events:auto}
+#chatF{width:100%;pointer-events:auto;display:flex;gap:4px}
+#chatTo{flex:none;font-weight:700;font-size:13.5px;padding:0 9px;background:#22331a;color:#d6e6c2;border:1px solid #7da35a;border-radius:3px;max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#chatTo.all{background:#3a2a12;color:#f6d27a;border-color:var(--gold-dk)}
+#chatTo[hidden]{display:none}
 #chatF[hidden]{display:none}
-#chatIn{width:100%;font:inherit;padding:5px 9px;background:#140f0a;color:var(--vellum);border:1px solid var(--gold-dk);border-radius:3px;-webkit-user-select:text;user-select:text}
+#chatIn{flex:1;min-width:0;font:inherit;padding:5px 9px;background:#140f0a;color:var(--vellum);border:1px solid var(--gold-dk);border-radius:3px;-webkit-user-select:text;user-select:text}
 #chatIn:focus{outline:2px solid var(--gold);outline-offset:1px}
 @media (max-width:980px){ #info{display:none} .dock{justify-content:space-between} #bFull,#clock{display:none} }
 @media (prefers-reduced-motion:reduce){ .msg{animation-timing-function:step-end} }
@@ -216,7 +228,7 @@ body.demo #chat{bottom:20px}
 <div id="msgs"></div>
 <div id="pause" hidden>Paused</div>
 <div id="netWait" hidden><p id="netWaitT"></p><button class="plain" id="bNetEnd" hidden>End the game</button></div>
-<div id="chat" hidden><div id="chatLog" aria-live="polite"></div><form id="chatF" hidden autocomplete="off"><input id="chatIn" maxlength="120" spellcheck="false" aria-label="Chat message" placeholder="Message (Enter to send, Esc to close)"></form></div>
+<div id="chat" hidden><div id="chatLog" aria-live="polite"></div><form id="chatF" hidden autocomplete="off"><button type="button" id="chatTo" tabindex="-1" title="Press Tab to switch" hidden></button><input id="chatIn" maxlength="120" spellcheck="false" aria-label="Chat message" placeholder="Message (Enter to send, Esc to close)"></form></div>
 
 <div id="bot" class="hud">
   <div class="dock">
@@ -243,19 +255,19 @@ body.demo #chat{bottom:20px}
         <button class="big" data-diff="hard">Hard<small>Attacks from about 7 minutes with larger waves</small></button>
       </div>
       <div class="choices"><button class="big go play" id="bPlay">Start game<small id="bPlayS">Standard on a random map</small></button></div>
-      <h2>Play against a friend</h2>
-      <div class="namer"><label for="myName">Your name</label><input id="myName" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Shown to your friend"></div>
-      <div class="choices"><button class="big" id="bOnline">Online with a room code<small>Host and share a 4-letter code, or join a friend's game</small></button><button class="big" id="bLan">Two players on this network<small>One of you runs the game server on a Mac or PC</small></button></div>
+      <h2>Play with friends</h2>
+      <div class="namer"><label for="myName">Your name</label><input id="myName" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Shown to your friends"></div>
+      <div class="choices"><button class="big" id="bOnline">Online with a room code<small>Two to four; share a 4-letter code or join with one</small></button><button class="big" id="bLan">Players on this network<small>Two to four; one of you runs the game server</small></button></div>
       <button class="plain" id="bHow">How to play</button>
     </div>
     <div id="mLan" hidden>
-      <h2>Two players on this network</h2>
+      <h2>Players on this network</h2>
       <p class="note" id="lanText"></p>
       <button class="plain" id="bLanBack">Back</button>
     </div>
     <div id="mOnline" hidden>
       <h2>Online with a room code</h2>
-      <div class="choices"><button class="big" id="bHost">Host a game<small>You get a code to send to your friend</small></button></div>
+      <div class="choices"><button class="big" id="bHost">Host a game<small>You get a code to send to your friends</small></button></div>
       <form id="joinF" class="joinf"><label for="joinCode">Or join a friend's game</label><div class="jrow"><input id="joinCode" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD" aria-label="Room code"><button class="tb jgo" type="submit">Join</button></div></form>
       <p class="note" id="onText"></p>
       <button class="plain" id="bOnBack">Back</button>
@@ -265,8 +277,8 @@ body.demo #chat{bottom:20px}
       <div id="codeBox" hidden><span>Room code</span><b id="codeV"></b></div>
       <ul class="seats" id="seats"></ul>
       <h2>Game</h2>
-      <div class="maps tmodes" id="lobTeam"><button class="mapb" data-team="2"><span>Against each other</span></button><button class="mapb" data-team="4"><span>Both of you against two computers</span></button></div>
-      <div class="maps tdiffs" id="lobDiff" hidden><button class="mapb" data-tdiff="easy"><span>Easy</span></button><button class="mapb" data-tdiff="normal"><span>Standard</span><small>suggested</small></button><button class="mapb" data-tdiff="hard"><span>Hard</span></button></div>
+      <div class="maps tmodes" id="lobTeam"><button class="mapb" data-team="2"><span>1 v 1</span></button><button class="mapb" data-team="4"><span>2 v 2</span><small>computers fill empty seats</small></button></div>
+      <div class="maps tdiffs" id="lobDiff" hidden><button class="mapb" data-tdiff="easy"><span>Easy computers</span></button><button class="mapb" data-tdiff="normal"><span>Standard</span><small>suggested</small></button><button class="mapb" data-tdiff="hard"><span>Hard</span></button></div>
       <p id="lobTeamG" hidden></p>
       <h2>Map</h2>
       <div class="maps" id="lobMaps"><button class="mapb" data-map="random"><canvas class="pv" width="200" height="100" aria-hidden="true"></canvas><span>Random</span></button><button class="mapb" data-map="grass"><canvas class="pv" width="200" height="100" aria-hidden="true"></canvas><span>Grassland</span></button><button class="mapb" data-map="forest"><canvas class="pv" width="200" height="100" aria-hidden="true"></canvas><span>Black Forest</span></button><button class="mapb" data-map="lakes"><canvas class="pv" width="200" height="100" aria-hidden="true"></canvas><span>Lakes</span></button><button class="mapb" data-map="river"><canvas class="pv" width="200" height="100" aria-hidden="true"></canvas><span>River</span></button></div>
@@ -292,12 +304,14 @@ body.demo #chat{bottom:20px}
         <li>Spearmen beat Knights, Knights beat Archers and Swordsmen, Archers beat infantry, Swordsmen wreck buildings.</li>
         <li><b>Blacksmith</b> upgrades attack and armour. Advance to the <b>Castle Age</b> at the Town Center once you have two of Barracks, Archery Range, Stable and Blacksmith: it unlocks the Monastery, stronger Blacksmith upgrades, Pikemen, Long Swordsmen and Crossbowmen.</li>
         <li><b>Monks</b> heal wounded units near them. Right-click an enemy unit to convert it; afterwards the monk needs about 40 seconds to recover. Buildings and other monks can't be converted.</li>
-        <li><b>Maps:</b> Grassland, Black Forest (narrow roads through the woods), Lakes, and River (cross at the fords). Each game starts you in a random corner. Against a friend, the host picks the map in the room.</li>
+        <li><b>Maps:</b> Grassland, Black Forest (narrow roads through the woods), Lakes, and River (cross at the fords). Each game starts you in a random corner. With friends, the host picks the map in the room.</li>
         <li>You win when the enemy Town Center falls.</li>
-        <li><b>Online:</b> one player hosts and reads out the 4-letter code, the other joins with it. The host sees who joined, picks the map and presses <b>Start</b>. When a game ends, <b>Rematch</b> takes you both back to the room. If either connection drops, the game pauses for up to 90 seconds while it reconnects. A friend who closed the tab can open the game again and type the same code.</li>
-        <li><b>With a friend:</b> press <b>Enter</b> to chat. <b>Option-click</b> (Alt-click on Windows) the map or the minimap to ping a spot: your friend sees it and hears a chime. The top bar shows how you're connected and the round trip to your friend in milliseconds.</li>
+        <li><b>Online:</b> one player hosts and reads out the 4-letter code, up to three friends join with it. When a game ends, <b>Rematch</b> takes everyone back to the room. A friend who closed the tab can open the game again and type the same code to get their seat back.</li>
+        <li><b>1 v 1 or 2 v 2:</b> in the room, click <b>Sit here</b> to pick a seat; the host can move people, picks the map and presses <b>Start</b>. In 2 v 2 a computer plays every seat nobody takes. You see what your ally sees. A team loses when both its Town Centers are down.</li>
+        <li><b>If someone's connection drops</b>, the game pauses for everyone for up to 90 seconds. The host can go on without them: their teammate then gets their army and town. The match runs in the host's browser, so it ends if the host leaves.</li>
+        <li><b>With friends:</b> press <b>Enter</b> to chat; in 2 v 2 <b>Tab</b> switches between your ally and everyone. <b>Option-click</b> (Alt-click on Windows) the map or the minimap to ping a spot for your ally, or for your friend in 1 v 1. The top bar shows how you're connected and the round trip in milliseconds.</li>
       </ul>
-      <p class="ver">Version <span id="verV"></span>. Online, both players need the same version: if they differ, the game says who should refresh the page.</p>
+      <p class="ver">Version <span id="verV"></span>. With friends, everyone needs the same version: if they differ, the game says who should refresh the page.</p>
       <button class="plain" id="bHowBack">Back</button>
     </div>
   </div>

@@ -113,9 +113,9 @@ try {
   await waitTicks(A, 60); await sleep(1500);
   ok(await dist(A, v) > 40 && await dist(B, v) > 40, 'guest order moved its villager on host and guest');
 
-  // A third player is told the room is full, and the match carries on
+  // A third player can't join a match under way, and the match carries on
   D = await tab('Dee'); await joinAs(D, code);
-  await D.page.waitForFunction(() => /two players/.test(document.getElementById('onText').textContent), null, { timeout: 120000 });
+  await D.page.waitForFunction(() => /already started/.test(document.getElementById('onText').textContent), null, { timeout: 120000 });
   ok(true, 'third tab told: ' + await D.page.textContent('#onText'));
   ok(await A.page.evaluate(() => document.getElementById('netWait').hidden), 'host unaffected by the third tab');
   await D.ctx.close(); D = null;
